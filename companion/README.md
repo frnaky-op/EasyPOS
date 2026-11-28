@@ -11,6 +11,8 @@ This is the installable Android/iPhone companion for the EasyPOS desktop app. It
 
 After pairing, **Caisse** opens first. Use the header menu or bottom navigation for Catalogue and Stock. The Stock page has search, low-stock and out-of-stock filters, and product editing. The menu also opens the new-product form and cart.
 
+If the phone changes Wi-Fi or the PC gets a new local address, the app shows **Connexion perdue**. Tap **Réessayer la connexion** when both devices are back on the same network, or tap **Scanner le QR de l’ordinateur** inside the app to pair to the PC's new address. The app checks again when it resumes and while it remains open.
+
 The app sends requests to the PC's paired mobile API on port 3211. Android and iPhone packages contain the UI; they do not load executable code from the PC. Native sessions expire after 12 hours. For a shop that already uses trusted local HTTPS, the companion accepts the HTTPS desktop QR as well. On ordinary shop HTTP, product and pairing traffic is not encrypted, so keep the Wi-Fi private.
 
 ## Build

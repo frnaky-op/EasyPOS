@@ -31,6 +31,7 @@
   let nativePairing = false;
   let availableUpdate = null;
   let updateChecking = false;
+  let connectionCheckBusy = false;
   const imageCache = new Map();
   let language = localStorage.getItem('easypos_mobile_language') || 'fr';
   const translations = { fr: {}, en: {}, ar: {} };
@@ -85,6 +86,9 @@
   }
   async function request(url, options = {}) {
     let response;
+    const timeout = new AbortController();
+    const isRead = !options.method || ['GET', 'HEAD'].includes(options.method.toUpperCase());
+    const timeoutId = isRead && !options.signal ? setTimeout(() => timeout.abort(), 8000) : null;
     const headers = new Headers(options.headers || {});
     if (companion && url.startsWith('/api/')) {
       const token = companion.getToken();
@@ -93,9 +97,14 @@
     try {
       response = await fetch(companion && url.startsWith('/api/') ? companion.apiUrl(url) : url, {
         credentials: companion ? 'omit' : 'same-origin', ...options, headers,
+        ...(options.signal || timeoutId ? { signal: options.signal || timeout.signal } : {}),
       });
     }
-    catch { throw new Error('Connexion impossible. Vérifiez le Wi-Fi et EasyPOS sur l’ordinateur.'); }
+    catch {
+      if (companion && companion.getServerUrl()) showDisconnected();
+      throw new Error('Connexion impossible. Vérifiez le Wi-Fi et EasyPOS sur l’ordinateur.');
+    }
+    finally { clearTimeout(timeoutId); }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (response.status === 401 && url !== '/api/pair') showPair();
@@ -110,14 +119,32 @@
   function showPair() {
     csrf = '';
     closeMenu();
+    stopScanner();
     closeScannedProduct();
     $('updateOverlay').hidden = true;
+    $('connectionNotice').hidden = true;
+    $('retryConnection').hidden = true;
     if (companion) $('pairServer').value = companion.getServerUrl();
     $('pairScreen').hidden = false;
     $('workspace').hidden = true;
     $('menuToggle').hidden = true;
     $('cartToggle').hidden = true;
     $('headerSection').textContent = t('Catalogue mobile');
+  }
+  function showDisconnected() {
+    showPair();
+    $('connectionNotice').hidden = false;
+    $('retryConnection').hidden = !companion?.getToken();
+  }
+  async function checkConnection() {
+    if (!companion || !companion.getServerUrl() || !companion.getToken() || connectionCheckBusy || nativePairing || document.hidden ||
+        ($('workspace').hidden && $('connectionNotice').hidden)) return;
+    connectionCheckBusy = true;
+    try {
+      if (!$('connectionNotice').hidden) await showWorkspace();
+      else csrf = (await request('/api/session')).csrf;
+    } catch (_) { /* request already switched to pairing or disconnected state. */ }
+    finally { connectionCheckBusy = false; }
   }
   function closeMenu() {
     $('mobileMenu').hidden = true;
@@ -213,7 +240,7 @@
     stopScanner();
     showPair();
     try { await pairWithCode(link.code, link.server); }
-    catch (error) { showPair(); message(error.message, true); }
+    catch (error) { if ($('connectionNotice').hidden) showPair(); message(error.message, true); }
     finally { companion.consumePairLink(); nativePairing = false; }
   }
   if (companion) window.addEventListener('easypos:pair', event => { pairFromAppLink(event.detail); });
@@ -536,7 +563,7 @@
         await pairWithCode(match[1], serverAddress);
       } catch (error) {
         if (session === scanSession) scanStatus(error.message);
-        else { showPair(); message(error.message, true); }
+        else { if ($('connectionNotice').hidden) showPair(); message(error.message, true); }
         scanBusy = false;
       }
       return;
@@ -702,6 +729,18 @@
     catch (error) { message(error.message, true); } finally { button.disabled = false; }
   });
   $('pairScan').addEventListener('click', () => openScanner(false, true));
+  $('retryConnection').addEventListener('click', async () => {
+    const button = $('retryConnection'); button.disabled = true;
+    try { await showWorkspace(); }
+    catch (error) { if (error.status !== 401) message(error.message, true); }
+    finally { button.disabled = false; }
+  });
+  if (companion) {
+    window.addEventListener('easypos:resume', checkConnection);
+    window.addEventListener('online', checkConnection);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkConnection(); });
+    setInterval(checkConnection, 15000);
+  }
   $('language').addEventListener('change', event => { language = ['fr', 'en', 'ar'].includes(event.target.value) ? event.target.value : 'fr'; localStorage.setItem('easypos_mobile_language', language); localize(); renderFilters(); updateCartButton(); renderCart(); renderScannedQuantity(); if (!$('stockScreen').hidden) loadStock().catch(error => message(error.message, true)); });
   $('logout').addEventListener('click', async () => { try { await request('/api/logout', { method: 'POST', headers: { 'x-mobile-csrf': csrf } }); } catch (error) { message(error.message, true); } if (companion) companion.clearToken(); cart.clear(); showPair(); });
   const goCatalogue = () => { showScreen('catalogueScreen'); loadProducts().catch(error => message(error.message, true)); };
@@ -817,6 +856,10 @@
       } catch (error) { showPair(); message(error.message, true); }
       return;
     }
-    showWorkspace().catch(error => { showPair(); if (error.status !== 401) message(error.message, true); });
+    showWorkspace().catch(error => {
+      if (error.status === 401) showPair();
+      else if (companion && !$('connectionNotice').hidden) return;
+      else { showPair(); message(error.message, true); }
+    });
   });
 })();

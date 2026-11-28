@@ -28,6 +28,7 @@ if (Capacitor.isNativePlatform()) {
 
   App.addListener('appUrlOpen', event => receivePairUrl(event.url));
   App.getLaunchUrl().then(result => { if (result?.url) receivePairUrl(result.url); }).catch(() => {});
+  App.addListener('resume', () => window.dispatchEvent(new Event('easypos:resume')));
 
   async function stop() {
     if (!active && !listener) return;

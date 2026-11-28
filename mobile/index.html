@@ -24,6 +24,11 @@
       <div class="intro-icon"><img src="/icons/scan-barcode.svg" alt=""></div>
       <h1>Gérez vos produits<br>sur votre téléphone</h1>
       <p>Sur l’ordinateur EasyPOS, ouvrez « Accès mobile » et saisissez le code affiché.</p>
+      <div id="connectionNotice" class="connection-notice" role="status" aria-live="polite" hidden>
+        <strong>Connexion perdue</strong>
+        <span>Vérifiez le Wi-Fi du téléphone et de l’ordinateur. Si l’adresse du PC a changé, scannez son nouveau QR ci-dessous.</span>
+      </div>
+      <button id="retryConnection" class="retry-connection" type="button" hidden>Réessayer la connexion</button>
       <div class="rule"></div>
       <button id="pairScan" class="primary companion-only" type="button">Scanner le QR de l’ordinateur</button>
       <label class="companion-only" for="pairServer">Adresse locale de l’ordinateur</label><input id="pairServer" class="companion-only" type="url" inputmode="url" placeholder="http://192.168.1.10:3211/" autocomplete="url">
