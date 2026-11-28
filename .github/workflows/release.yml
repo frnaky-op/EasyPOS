@@ -30,7 +30,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           New-Item -ItemType Directory -Force mobile/downloads | Out-Null
-          gh release download mobile-v1.1.4 --repo frnaky-op/EasyPOS --pattern 'EasyPOS-Mobile.*' --dir mobile/downloads
+          gh release download mobile-v1.1.5 --repo frnaky-op/EasyPOS --pattern 'EasyPOS-Mobile.*' --dir mobile/downloads
           if ($LASTEXITCODE -ne 0) { throw "Could not download the Android companion" }
           node scripts/verify-mobile-download.js
       - name: Build Windows installer

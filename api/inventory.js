@@ -220,19 +220,8 @@ app.post("/product", function (req, res) {
             }
         }
 
-    let image = "";
-
-    if (validator.escape(req.body.img) !== "") {
-        image = sanitizeFilename(req.body.img);
-    }
-
-    if (req.file) {
-        image = sanitizeFilename(req.file.filename);
-    }
-
-
-    const removedImage = validator.escape(req.body.remove) === "1" && !req.file ? image : '';
-    if (removedImage) image = '';
+    const image = req.file ? sanitizeFilename(req.file.filename) : '';
+    const removeImage = req.body.remove === '1' && !req.file;
 
     const purchasePrice = validPrice(req.body.purchasePrice);
     const sellingPrice = validPrice(req.body.price, true);
@@ -274,6 +263,7 @@ app.post("/product", function (req, res) {
     if (validator.escape(req.body.id) === "") {
         generateUniqueProductId(function (idErr, productId) {
             if (idErr) {
+                if (req.file) fs.promises.unlink(req.file.path).catch(() => {});
                 console.error(idErr);
                 res.status(500).json({
                     error: "Internal Server Error",
@@ -304,6 +294,7 @@ app.post("/product", function (req, res) {
                 return res.status(findError ? 500 : 404).json({ error: 'Produit introuvable.' });
             }
             const { _id, ...editableProduct } = Product;
+            editableProduct.img = req.file ? image : removeImage ? '' : existing.img || '';
             editableProduct.purchasePrice = purchasePrice ?? validPrice(existing.purchasePrice);
             editableProduct.imageVersion = req.file ? Product.imageVersion : existing.imageVersion;
             editableProduct.priceHistory = priceHistory(existing, editableProduct.purchasePrice, sellingPrice);
@@ -318,7 +309,7 @@ app.post("/product", function (req, res) {
                         message: "An unexpected error occurred.",
                     });
                 } else {
-                    if (removedImage) fs.promises.unlink(path.join(appData, appName, 'uploads', removedImage)).catch(() => {});
+                    if (removeImage && existing.img) fs.promises.unlink(path.join(appData, appName, 'uploads', sanitizeFilename(existing.img))).catch(() => {});
                     res.sendStatus(200);
                 }
             });

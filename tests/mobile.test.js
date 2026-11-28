@@ -106,7 +106,9 @@ test('paired phone can scan, create and update products without exposing invento
   const imageSession = await (await get('/api/session', { headers: { Origin: nativeOrigin, Authorization: `Bearer ${imageToken}` } })).json();
   assert.equal((await get(updatedProduct.image, { headers: { Origin: nativeOrigin, Authorization: `Bearer ${imageToken}` } })).status, 200);
   form.set('quantity', '94');
-  assert.equal((await get('/api/product', { method: 'POST', headers: { Origin: nativeOrigin, Authorization: `Bearer ${imageToken}`, 'x-mobile-csrf': imageSession.csrf }, body: form })).status, 200);
+  const nativeUpdate = await get('/api/product', { method: 'POST', headers: { Origin: nativeOrigin, Authorization: `Bearer ${imageToken}`, 'x-mobile-csrf': imageSession.csrf }, body: form });
+  assert.equal(nativeUpdate.status, 200);
+  assert.notEqual((await nativeUpdate.json()).product.image, updatedProduct.image);
   assert.equal((await get('/api/products', { headers: { Cookie: cookie } })).status, 200);
   await new Promise((resolve, reject) => inventoryDB.insert([
     { _id: 4001, name: 'Vis en stock faible', barcode: 'LOW-1', quantity: 3, minStock: 5, stock: 1 },

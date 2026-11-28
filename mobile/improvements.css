@@ -18,3 +18,5 @@
 .price-chart-row .bar{height:8px;border-radius:10px;background:#236e78}
 .price-chart-row.buy .bar{background:#e8a53a}
 .price-chart-row small{color:#69808a}
+@media(max-width:420px){.topbar{gap:7px;padding-inline:10px}.topbar .brand-mark{width:32px;height:32px;flex:none}.topbar .brand-copy strong{font-size:14px}.topbar .brand-copy small{font-size:9px}.topbar .menu-toggle{width:32px;height:32px}.topbar .header-cart{width:40px;flex:none}.topbar .language-control select{width:78px;max-width:none;font-size:10px}}
+@media(max-width:340px){.topbar .brand-copy small{display:none}.topbar .language-control span{display:none}.topbar .language-control select{width:65px}}

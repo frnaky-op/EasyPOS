@@ -15,6 +15,9 @@
   let paymentType = 'Cash';
   let photoUrl = '';
   let photoFile = null;
+  let photoProcessing = Promise.resolve(true);
+  let photoSelection = 0;
+  let productFormEpoch = 0;
   let searchTimer;
   let messageTimer;
   let scanSession = 0;
@@ -33,6 +36,8 @@
   let updateChecking = false;
   let connectionCheckBusy = false;
   const imageCache = new Map();
+  let activeImageStoreName = '';
+  let activeImageStore = null;
   const imageObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
     for (const entry of entries) if (entry.isIntersecting) {
       imageObserver.unobserve(entry.target);
@@ -173,7 +178,7 @@
   async function showWorkspace() {
     const session = await request('/api/session');
     csrf = session.csrf;
-    await Promise.all([loadCategories(), loadCustomers(), loadSuppliers().catch(() => {})]);
+    await Promise.all([loadCategories(), loadCustomers(), loadSuppliers().catch(error => message(error.message, true))]);
     showScreen('posScreen');
     await loadPosProducts();
     checkForUpdates().catch(() => {});
@@ -292,14 +297,26 @@
   async function loadProductImage(element, source) {
     if (!source || element.dataset.imageSource !== source) return;
     if (!companion || !source.startsWith('/api/image/')) { element.src = source; return; }
+    const token = companion.getToken();
     const imageUrl = companion.apiUrl(source);
-    const key = `${companion.getToken()?.slice(0, 16) || ''}:${imageUrl}`;
+    const key = `${token.slice(0, 16)}:${imageUrl}`;
     if (!imageCache.has(key)) {
       imageCache.set(key, (async () => {
-        const cache = 'caches' in window ? await caches.open(`easypos-images-${companion.getToken()?.slice(0, 16) || 'browser'}`).catch(() => null) : null;
+        const storeName = `easypos-images-${token.slice(0, 16)}`;
+        if ('caches' in window && activeImageStoreName !== storeName) {
+          activeImageStoreName = storeName;
+          activeImageStore = (async () => {
+            const names = await caches.keys();
+            await Promise.all(names.filter(name => name.startsWith('easypos-images-') && name !== storeName)
+              .map(name => caches.delete(name)));
+            return caches.open(storeName);
+          })().catch(() => null);
+        }
+        const store = activeImageStore;
+        const cache = store ? await store : null;
         let response = cache && await cache.match(imageUrl).catch(() => null);
         if (!response) {
-          response = await fetch(imageUrl, { headers: { Authorization: `Bearer ${companion.getToken()}` }, credentials: 'omit' });
+          response = await fetch(imageUrl, { headers: { Authorization: `Bearer ${token}` }, credentials: 'omit' });
           if (!response.ok) throw new Error('Image unavailable');
           if (cache) {
             await cache.put(imageUrl, response.clone()).catch(() => {});
@@ -310,7 +327,7 @@
         return URL.createObjectURL(await response.blob());
       })().catch(error => { imageCache.delete(key); throw error; }));
     }
-    imageCache.get(key).then(url => { if (element.dataset.imageSource === source) element.src = url; }).catch(() => {});
+    imageCache.get(key).then(url => { if (element.dataset.imageSource === source && companion.getToken() === token) element.src = url; }).catch(() => {});
   }
   function setProductImage(element, source, lazy = false) {
     element.dataset.imageSource = source || '';
@@ -476,6 +493,9 @@
     $('viewCart').textContent = `${t('Voir le panier')} · ${amount} ${t(amount === 1 ? 'article' : 'articles')} · ${money(total())}`;
   }
   function resetProduct() {
+    productFormEpoch++;
+    photoSelection++;
+    photoProcessing = Promise.resolve(true);
     form.reset();
     $('productId').value = '';
     $('quantity').value = '100'; $('minStock').value = '5';
@@ -505,6 +525,9 @@
     $('productId').value = product.id; $('barcode').value = product.barcode;
     $('name').value = product.name; $('category').value = product.category;
     selectSupplier(product.supplier); $('price').value = product.price;
+    loadSuppliers().then(() => {
+      if ($('productId').value === String(product.id) && $('supplier').value === product.supplier) selectSupplier(product.supplier);
+    }).catch(error => message(error.message, true));
     $('purchasePrice').value = product.purchasePrice ?? '';
     $('purchasePrice').required = false;
     $('generateProductQr').hidden = true;
@@ -535,6 +558,7 @@
     $('productBackLabel').textContent = t(productReturnScreen === 'stockScreen' ? 'Stock' : productReturnScreen === 'posScreen' ? 'Caisse' : 'Produits');
     resetProduct();
     $('barcode').value = barcode;
+    loadSuppliers().catch(error => message(error.message, true));
     if (barcode) showBarcode(barcode, false);
     $('generateProductQr').hidden = Boolean(barcode);
     showScreen('productScreen');
@@ -878,8 +902,10 @@
   });
   $('generateProductQr').addEventListener('click', async () => {
     const button = $('generateProductQr'); button.disabled = true;
+    const epoch = productFormEpoch;
     try {
       const generated = await request('/api/product/new-code');
+      if (epoch !== productFormEpoch || $('productScreen').hidden || $('productId').value) return;
       $('barcode').value = generated.code;
       $('generatedQrImage').src = generated.qr;
       $('generatedQrCode').textContent = generated.code;
@@ -904,18 +930,23 @@
   $('confirmSale').addEventListener('click', confirmSale);
   $('photo').addEventListener('change', async event => {
     const file = event.currentTarget.files[0]; if (!file) return;
-    try {
-      photoFile = await compressPhoto(file);
-      if (photoFile.size > 2 * 1024 * 1024) throw new Error('Photo trop volumineuse. Choisissez une autre image.');
+    const selection = ++photoSelection;
+    photoFile = null;
+    photoProcessing = compressPhoto(file).then(compressed => {
+      if (compressed.size > 2 * 1024 * 1024) throw new Error('Photo trop volumineuse. Choisissez une autre image.');
+      if (selection !== photoSelection) return false;
+      photoFile = compressed;
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       photoUrl = URL.createObjectURL(photoFile);
       $('photoPreview').src = photoUrl; $('photoPreview').hidden = false; $('photoPrompt').hidden = true;
-    } catch (error) { photoFile = null; message(error.message, true); }
+      return true;
+    }).catch(error => { if (selection === photoSelection) message(error.message, true); return false; });
     event.currentTarget.value = '';
   });
   form.addEventListener('submit', async event => {
     event.preventDefault(); const button = $('saveProduct'); button.disabled = true;
     try {
+      if (!await photoProcessing) return message('Choisissez une photo valide avant d’enregistrer.', true);
       const data = new FormData(form); if (photoFile) data.set('photo', photoFile, photoFile.name);
       const result = await request('/api/product', { method: 'POST', headers: { 'x-mobile-csrf': csrf }, body: data });
       await loadSuppliers().catch(() => {});

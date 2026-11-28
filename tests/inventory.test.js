@@ -53,6 +53,20 @@ test('paid sales reduce stock once, including held orders', async () => {
     assert.notEqual(generated.code, product.barcode);
     assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 409);
     assert.equal((await fetch(`${base}/inventory/products`).then(r => r.json())).filter(item => item.barcode === '12345').length, 1);
+    form.set('id', String(product._id));
+    form.set('imagename', new Blob([Buffer.from('ffd8ffe000104a464946', 'hex')], { type: 'image/jpeg' }), 'product.jpg');
+    assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 200);
+    const uploaded = (await stock()).img;
+    assert.ok(uploaded);
+    const uploads = path.join(appData, 'test-shop', 'uploads');
+    assert.ok(fs.existsSync(path.join(uploads, uploaded)));
+    fs.writeFileSync(path.join(uploads, 'unrelated.jpg'), 'keep');
+    form.delete('imagename');
+    form.set('img', 'unrelated.jpg');
+    form.set('remove', '1');
+    assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 200);
+    assert.equal((await stock()).img, '');
+    assert.ok(fs.existsSync(path.join(uploads, 'unrelated.jpg')));
 
     const paid = {
       _id: 101, order: 101, status: 1, paid: '20.00', total: '5.00',
