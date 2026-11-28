@@ -39,7 +39,8 @@ express.get("/", function (req, res) {
 
 const inventoryApi = require("./api/inventory");
 express.use("/api/inventory", inventoryApi);
-express.use("/api/suppliers", require("./api/suppliers")(inventoryApi.inventoryDB, inventoryApi.receiptsDB));
+const suppliersApi = require("./api/suppliers")(inventoryApi.inventoryDB, inventoryApi.receiptsDB);
+express.use("/api/suppliers", suppliersApi);
 const customersApi = require("./api/customers");
 express.use("/api/customers", customersApi);
 const categoriesApi = require("./api/categories");
@@ -50,6 +51,8 @@ const transactionsApi = require("./api/transactions");
 express.use("/api", transactionsApi);
 const mobile = require('./mobile/server').startMobileServer({
     inventoryDB: inventoryApi.inventoryDB,
+    listSuppliers: suppliersApi.listSuppliers,
+    receiptsDB: inventoryApi.receiptsDB,
     categoryDB: categoriesApi.categoryDB,
     customerDB: customersApi.customerDB,
     transactionsDB: transactionsApi.transactionsDB,

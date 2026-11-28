@@ -6,6 +6,8 @@ const multer = require('multer');
 const os = require('os');
 const path = require('path');
 const validator = require('validator');
+const QRCode = require('qrcode');
+const { validPrice, priceHistory, pricingTimeline } = require('../api/pricing');
 const { readAndroidUpdate } = require('./update');
 
 const SESSION_AGE_MS = 12 * 60 * 60 * 1000;
@@ -43,14 +45,15 @@ function publicProduct(product) {
     category: String(product.category || ''),
     supplier: validator.unescape(String(product.supplier || '')),
     price: String(product.price || '0'),
+    purchasePrice: product.purchasePrice ?? null,
     quantity: Number(product.quantity || 0),
     minStock: Number(product.minStock || 0),
     stock: product.stock !== 0,
-    image: product.img ? `/api/image/${encodeURIComponent(path.basename(product.img))}` : '',
+    image: product.img ? `/api/image/${encodeURIComponent(path.basename(product.img))}?v=${encodeURIComponent(product.imageVersion || path.basename(product.img))}` : '',
   };
 }
 
-function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, decrementInventory, uploadsDir, pairingCode, androidApkPath, iosInstallUrl, iosVersionCode, iosVersionName }) {
+function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, receiptsDB, listSuppliers, decrementInventory, uploadsDir, pairingCode, androidApkPath, iosInstallUrl, iosVersionCode, iosVersionName }) {
   const app = express();
   const sessions = new Map();
   const failedPairs = new Map();
@@ -92,8 +95,10 @@ function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, 
     res.download(apkPath, 'EasyPOS-Mobile.apk');
   });
   app.get('/app.css', (_req, res) => res.sendFile(path.join(__dirname, 'app.css')));
+  app.get('/improvements.css', (_req, res) => res.sendFile(path.join(__dirname, 'improvements.css')));
   app.get('/app.js', (_req, res) => res.sendFile(path.join(__dirname, 'app.js')));
   app.get('/pairing.js', (_req, res) => res.sendFile(path.join(__dirname, 'pairing.js')));
+  app.get('/price-chart.js', (_req, res) => res.sendFile(path.join(__dirname, 'price-chart.js')));
   app.get('/scanner.js', (_req, res) => res.sendFile(require.resolve('@zxing/browser/umd/zxing-browser.min.js')));
   app.get('/catalog.tsv', (_req, res) => res.type('text/tab-separated-values').sendFile(path.join(__dirname, '..', 'assets', 'i18n', 'catalog.tsv')));
   app.get('/logo.png', (_req, res) => res.sendFile(path.join(__dirname, '..', 'assets', 'images', 'easypos-logo-concept.png')));
@@ -173,6 +178,38 @@ function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, 
   app.get('/api/categories', requireSession, wrap(async (_req, res) => {
     const categories = await query(categoryDB, 'find', {});
     res.json(categories.map(item => ({ id: String(item._id), name: validator.unescape(String(item.name || '')) })).sort((a, b) => a.name.localeCompare(b.name)));
+  }));
+  app.get('/api/suppliers', requireSession, (req, res) => {
+    if (!listSuppliers) return res.json([]);
+    listSuppliers((error, suppliers) => error ? res.status(500).json({ error: 'Fournisseurs indisponibles.' })
+      : res.json(suppliers.map(item => item.name)));
+  });
+  app.get('/api/product/new-code', requireSession, wrap(async (_req, res) => {
+    let code, existing;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      code = `EP${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+      existing = await query(inventoryDB, 'findOne', { barcode: code });
+      if (!existing) break;
+    }
+    if (existing) return res.status(503).json({ error: 'Impossible de générer un code unique.' });
+    res.json({ code, qr: await QRCode.toDataURL(code, { errorCorrectionLevel: 'M', margin: 1, width: 192 }) });
+  }));
+  app.get('/api/product/:id/pricing', requireSession, wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id)) return res.sendStatus(400);
+    const product = await query(inventoryDB, 'findOne', { _id: id });
+    if (!product) return res.sendStatus(404);
+    const receipts = receiptsDB ? await query(receiptsDB, 'find', {}) : [];
+    res.json({ purchasePrice: product.purchasePrice ?? null, sellingPrice: product.price,
+      history: pricingTimeline(product, receipts) });
+  }));
+  app.get('/api/product/:id/qr', requireSession, wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id)) return res.sendStatus(400);
+    const product = await query(inventoryDB, 'findOne', { _id: id });
+    if (!product) return res.sendStatus(404);
+    const code = validator.unescape(String(product.barcode || id));
+    res.json({ code, qr: await QRCode.toDataURL(code, { errorCorrectionLevel: 'M', margin: 1, width: 192 }) });
   }));
   app.get('/api/product', requireSession, wrap(async (req, res) => {
     const barcode = String(req.query.barcode || '').trim();
@@ -264,12 +301,14 @@ function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, 
     const barcode = String(body.barcode || '').trim();
     const name = String(body.name || '').trim();
     const price = String(body.price || '').trim().replace(',', '.');
+    const purchasePrice = validPrice(body.purchasePrice);
     const quantity = Number(body.quantity === '' || body.quantity === undefined ? 100 : body.quantity);
     const minStock = Number(body.minStock === '' || body.minStock === undefined ? 5 : body.minStock);
     const category = String(body.category || '');
     const supplier = String(body.supplier || '').trim();
     if ((id !== null && !Number.isSafeInteger(id)) || !barcode || barcode.length > 80 || !name || name.length > 180 ||
-        !/^\d{1,8}(?:\.\d{1,2})?$/.test(price) || !Number.isSafeInteger(quantity) || quantity < 0 || quantity > 1000000 ||
+        !/^\d{1,8}(?:\.\d{1,2})?$/.test(price) || purchasePrice === undefined ||
+        !Number.isSafeInteger(quantity) || quantity < 0 || quantity > 1000000 ||
         !Number.isSafeInteger(minStock) || minStock < 0 || minStock > 1000000 || !category || supplier.length > 120) {
       return res.status(400).json({ error: 'Vérifiez le nom, le code, la catégorie, le prix et le stock.' });
     }
@@ -299,8 +338,11 @@ function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, 
     const product = {
       barcode: validator.escape(barcode), name: validator.escape(name), category,
       supplier: validator.escape(supplier), price: price, quantity, minStock,
+      purchasePrice: purchasePrice ?? existing?.purchasePrice ?? null,
       stock: existing ? existing.stock : 1, img: image, priceBasis: 'manual', reviewRequired: false,
     };
+    product.imageVersion = req.file ? crypto.randomBytes(8).toString('hex') : existing?.imageVersion;
+    product.priceHistory = priceHistory(existing, product.purchasePrice, price);
     try {
       if (existing) {
         await query(inventoryDB, 'update', { _id: id }, { $set: product }, {});

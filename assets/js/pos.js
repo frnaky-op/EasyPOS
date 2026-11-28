@@ -8,6 +8,7 @@ const { pageLabel, renderNavigation, setActiveNavigation } = require("./navigati
 const { initI18n, t, tf, getLanguage } = require("./i18n");
 const { applyTheme } = require("./theme");
 const QRCode = require("qrcode");
+const { renderPriceChart } = require("../../mobile/price-chart");
 const { buildPairUrl } = require("../../mobile/pairing");
 const macaddress = require("macaddress");
 const notiflix = require("notiflix");
@@ -2293,6 +2294,7 @@ if (auth == undefined) {
     loadSuppliers();
 
     let productPreviewUrl = null;
+    let photoCompressionPending = Promise.resolve(true);
 
     function resetProductEditor() {
       $("#saveProduct").get(0).reset();
@@ -2305,6 +2307,7 @@ if (auth == undefined) {
       $("#imagename").val("");
       if (productPreviewUrl) URL.revokeObjectURL(productPreviewUrl);
       productPreviewUrl = null;
+      photoCompressionPending = Promise.resolve(true);
       $("#newProductTitle").text("Ajouter un produit");
       $("#productEditorBack span").text("Catalogue / Nouveau produit");
       $("#productDraftBadge").text("Brouillon");
@@ -2313,6 +2316,9 @@ if (auth == undefined) {
       $("#category").get(0).setCustomValidity("");
       $("#productStockPreview").text("100");
       $("#productStockNote").prop("hidden", false);
+      $("#product_purchase_price").prop("required", true);
+      $("#desktopGenerateQr").prop("hidden", false);
+      $("#desktopGeneratedQr").prop("hidden", true);
     }
 
     function openNewProductEditor() {
@@ -2322,14 +2328,47 @@ if (auth == undefined) {
     }
 
     $("#newProductModal,#catalogueAddProduct").on("click", openNewProductEditor);
+    $("#desktopGenerateQr").on("click", async function () {
+      let code;
+      try { code = (await $.get(api + "inventory/product/new-code")).code; }
+      catch (_) { return notiflix.Notify.failure("Impossible de générer un code unique."); }
+      $("#barcode").val(code);
+      $("#desktopGeneratedQrCode").text(code);
+      $("#desktopGeneratedQrImage").attr("src", await QRCode.toDataURL(code, { margin: 1, width: 192 }));
+      $("#desktopGeneratedQr").prop("hidden", false);
+    });
+    $("#barcode").on("input", function () { if (this.value !== $("#desktopGeneratedQrCode").text()) $("#desktopGeneratedQr").prop("hidden", true); });
     $("#productEditorBack,#productEditorCancel").on("click", () => showAppPage("catalogue"));
     $("#quantity").on("input", function () { $("#productStockPreview").text($(this).val() || "0"); });
     $("#stock").on("change", function () { $("#productStockNote").prop("hidden", this.checked); });
     $("#category").on("change", function () { this.setCustomValidity(""); });
     $("#productChooseImage").on("click", () => $("#imagename").trigger("click"));
     $("#imagename").on("change", function () {
+      const input = this;
+      const original = input.files && input.files[0];
+      photoCompressionPending = original ? new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(original);
+        const image = new Image();
+        image.onload = () => {
+          URL.revokeObjectURL(url);
+          const scale = Math.min(1, 1400 / Math.max(image.width, image.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(image.width * scale));
+          canvas.height = Math.max(1, Math.round(image.height * scale));
+          canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(blob => {
+            if (!blob || blob.size > 2 * 1024 * 1024) return reject(new Error('Image trop volumineuse après compression.'));
+            const transfer = new DataTransfer();
+            transfer.items.add(new File([blob], 'product.jpg', { type: 'image/jpeg' }));
+            input.files = transfer.files;
+            resolve();
+          }, 'image/jpeg', .78);
+        };
+        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Image illisible.')); };
+        image.src = url;
+      }).then(() => true).catch(error => { input.value = ''; notiflix.Notify.failure(error.message); return false; }) : Promise.resolve(true);
       if (productPreviewUrl) URL.revokeObjectURL(productPreviewUrl);
-      productPreviewUrl = this.files && this.files[0] ? URL.createObjectURL(this.files[0]) : null;
+      productPreviewUrl = original ? URL.createObjectURL(original) : null;
       $("#productImagePreview").attr("src", productPreviewUrl || "").prop("hidden", !productPreviewUrl);
       if (productPreviewUrl) {
         $("#current_img").empty();
@@ -2352,8 +2391,9 @@ if (auth == undefined) {
         $("#imagename").trigger("change");
       }
     });
-    $("#saveProduct").submit(function (e) {
+    $("#saveProduct").submit(async function (e) {
       e.preventDefault();
+      if (!await photoCompressionPending) return;
       if ($("#category").val() === "0") {
         const category = $("#category").get(0);
         category.setCustomValidity("Choisir une catégorie.");
@@ -2450,6 +2490,8 @@ if (auth == undefined) {
       $("#category").val(product.category || "0");
       $("#productName").val(product.name);
       $("#product_price").val(product.price);
+      $("#product_purchase_price").val(product.purchasePrice ?? '').prop("required", false);
+      $("#desktopGenerateQr").prop("hidden", true);
       $("#quantity").val(product.quantity);
       $("#productStockPreview").text(product.quantity ?? 0);
       $("#supplier").val(product.supplier || "");
@@ -2714,6 +2756,10 @@ if (auth == undefined) {
       $("#productDetailsImage").attr("src", imagePath);
       $("#productDetailsPrice").text(`${moneyFormat(Number(product.price || 0).toFixed(2))} ${settings && settings.symbol ? validator.unescape(settings.symbol) : "MAD"}`);
       $("#productDetailsPriceBasis").prop("hidden", product.priceBasis !== "sample");
+      $("#productDetailsPriceChart").text("Chargement de l'historique…");
+      $.get(api + "inventory/product/" + product._id + "/pricing")
+        .done(data => renderPriceChart(document.getElementById("productDetailsPriceChart"), data.history, "MAD", getLanguage()))
+        .fail(() => $("#productDetailsPriceChart").text("Historique indisponible."));
       $("#productDetailsStock").text(product.stock == 1 ? tf("{count} unités", { count: product.quantity }) : t("Non suivi"));
       $("#productDetailsStockSummary").text(product.stock == 1 ? tf("{count} unités disponibles", { count: product.quantity }) : t("Stock non suivi"));
       $("#productDetailsMinimum").text(product.minStock || "-");
@@ -2722,6 +2768,11 @@ if (auth == undefined) {
       try {
         const code = barcodeValue({ ...product, barcode: validator.unescape(String(product.barcode || "")) });
         $("#productDetailsCode").text(code);
+        QRCode.toDataURL(code, { margin: 1, width: 192 }).then(qr => {
+          if (detailProductId !== String(product._id)) return;
+          $("#productDetailsQr").attr("src", qr);
+          $("#productDetailsQrDownload").attr("href", qr);
+        }).catch(() => $("#productDetailsQr").removeAttr("src"));
         $("#productDetailsBarcode").empty();
         JsBarcode(document.getElementById("productDetailsBarcode"), code, {
           format: "CODE128", displayValue: false, width: 2, height: 70, margin: 2,

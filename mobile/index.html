@@ -7,8 +7,10 @@
   <title>EasyPOS · Mobile</title>
   <link rel="icon" href="/logo.png">
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/improvements.css">
   <script defer src="/scanner.js"></script>
   <script defer src="/pairing.js"></script>
+  <script defer src="/price-chart.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -17,7 +19,7 @@
     <img class="brand-mark" src="/logo.png" alt="">
     <div class="brand-copy"><strong>EasyPOS</strong><small id="headerSection">Caisse mobile</small></div>
     <button id="cartToggle" class="header-cart" type="button" aria-label="Ouvrir le panier" hidden><img src="/icons/shopping-cart.svg" alt=""><span id="headerCartCount">0</span></button>
-    <select id="language" aria-label="Langue"><option value="fr">FR</option><option value="ar">AR</option><option value="en">EN</option></select>
+    <div class="language-control"><span aria-hidden="true">🌐</span><select id="language" aria-label="Langue"><option value="fr">Français</option><option value="ar">العربية</option><option value="en">English</option></select></div>
   </header>
   <main>
     <section id="pairScreen" class="pair-card" hidden>
@@ -62,7 +64,7 @@
       <section id="catalogueScreen" class="screen">
         <div class="page-title"><span class="eyebrow">INVENTAIRE</span><h1>Produits</h1><p>Scannez un code ou ajoutez un produit.</p></div>
         <div class="scan-card">
-          <div class="scan-head"><span class="scan-icon"><img src="/icons/scan-barcode.svg" alt=""></span><div><strong>Scanner un code-barres</strong><small>Placez le code dans le cadre de la caméra.</small></div></div>
+          <div class="scan-head"><span class="scan-icon"><img src="/icons/scan-barcode.svg" alt=""></span><div><strong>Scanner un code-barres ou QR</strong><small>Placez le code dans le cadre de la caméra.</small></div></div>
           <button id="catalogueScan" class="primary camera-action" type="button"><img src="/icons/camera.svg" alt="">Scanner avec la caméra</button>
           <button id="manualToggle" class="manual-toggle" type="button">Ou saisir le code <span aria-hidden="true">→</span></button>
           <div id="manualLookup" class="manual-lookup" hidden><input id="barcodeSearch" type="text" autocomplete="off" placeholder="Code-barres / référence"><button id="lookupBarcode" type="button">Rechercher</button></div>
@@ -86,11 +88,13 @@
         <div id="productSummary" class="product-summary" hidden><img id="summaryPhoto" alt=""><div><strong id="summaryName"></strong><small id="summaryCategory"></small><b id="summaryPrice"></b></div></div>
         <form id="productForm" enctype="multipart/form-data">
           <input type="hidden" id="productId" name="id">
-          <label id="barcodeLabel" for="barcode">Code-barres *</label><input id="barcode" name="barcode" type="text" required autocomplete="off" placeholder="Scanner ou saisir le code">
+          <label id="barcodeLabel" for="barcode">Code-barres *</label><input id="barcode" name="barcode" type="text" required autocomplete="off" placeholder="Scanner ou saisir le code"><button id="generateProductQr" class="secondary-action" type="button">Générer un code QR pour ce produit</button><div id="generatedQr" class="generated-qr" hidden><img id="generatedQrImage" alt="Code QR du produit"><span id="generatedQrCode" translate="no"></span></div>
           <label for="name">Nom du produit *</label><input id="name" name="name" type="text" required maxlength="180" placeholder="Ex. Perceuse Bosch GSR 120LI">
           <label for="category">Catégorie *</label><select id="category" name="category" required><option value="">Choisir une catégorie</option></select>
-          <label for="supplier">Fournisseur</label><input id="supplier" name="supplier" type="text" maxlength="120" placeholder="Facultatif">
-          <div class="field-pair"><div><label for="price">Prix de vente (MAD) *</label><input id="price" name="price" inputmode="decimal" required placeholder="0,00"></div><div><label for="quantity">Stock initial</label><input id="quantity" name="quantity" type="number" min="0" max="1000000" value="100"></div></div>
+          <label for="supplierPreset">Fournisseur</label><select id="supplierPreset"><option value="">Aucun fournisseur</option><option value="__other">Saisir un autre fournisseur</option></select><input id="supplier" name="supplier" type="text" maxlength="120" placeholder="Nom du fournisseur" hidden>
+          <div class="field-pair"><div><label for="purchasePrice">Prix d'achat (MAD) *</label><input id="purchasePrice" name="purchasePrice" inputmode="decimal" required placeholder="0,00"></div><div><label for="price">Prix de vente (MAD) *</label><input id="price" name="price" inputmode="decimal" required placeholder="0,00"></div></div>
+          <label for="quantity">Stock initial</label><input id="quantity" name="quantity" type="number" min="0" max="1000000" value="100">
+          <div id="mobilePriceHistory" class="price-history" hidden><strong>Évolution des prix</strong><div id="mobilePriceChart" class="price-chart"></div></div>
           <details class="advanced-fields"><summary>Options de stock</summary><label for="minStock">Alerte stock minimum</label><input id="minStock" name="minStock" type="number" min="0" max="1000000" value="5"></details>
           <label for="photo">Photo du produit</label><label class="photo-picker" for="photo"><img id="photoPreview" alt="Aperçu du produit" hidden><span id="photoPrompt"><img src="/icons/camera.svg" alt="">Prendre ou choisir une photo</span></label>
           <input id="photo" name="photo" type="file" accept="image/*" capture="environment" hidden>
@@ -118,8 +122,8 @@
       <nav id="mobileNav" class="mobile-nav" aria-label="Navigation"><button id="navPos" class="active" type="button"><img src="/icons/shopping-cart.svg" alt=""><span>Caisse</span></button><button id="navCatalogue" type="button"><img src="/icons/search.svg" alt=""><span>Catalogue</span></button><button id="navStock" type="button"><img src="/icons/package-plus.svg" alt=""><span>Stock</span></button></nav>
     </div>
     <section id="scanOverlay" class="scan-overlay" role="dialog" aria-modal="true" aria-labelledby="scanTitle" hidden>
-      <div class="scan-toolbar"><strong id="scanTitle">Scanner un code-barres</strong><button id="scanClose" type="button" aria-label="Fermer">×</button></div>
-      <div class="scan-viewport"><video id="scanVideo" autoplay muted playsinline></video><div class="scan-frame" aria-hidden="true"><span></span></div><p id="scanGuide">Placez le code-barres dans le cadre</p></div>
+      <div class="scan-toolbar"><strong id="scanTitle">Scanner un code-barres ou QR</strong><button id="scanClose" type="button" aria-label="Fermer">×</button></div>
+      <div class="scan-viewport"><video id="scanVideo" autoplay muted playsinline></video><div class="scan-frame" aria-hidden="true"><span></span></div><p id="scanGuide">Placez le code-barres ou QR dans le cadre</p></div>
       <p id="scanStatus" class="scan-status" role="status" aria-live="polite">Ouverture de la caméra…</p>
       <div class="scan-actions"><button id="scanTorch" type="button" hidden>Lampe</button><label id="scanPhotoAction" for="scanPhoto">Prendre une photo</label><input id="scanPhoto" type="file" accept="image/*" capture="environment" hidden><button id="scanManual" type="button">Saisir le code</button></div>
       <small>Gardez le code net et bien éclairé.</small>

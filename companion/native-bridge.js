@@ -53,7 +53,7 @@ if (Capacitor.isNativePlatform()) {
         formats: pair ? [BarcodeFormat.QrCode] : [
           BarcodeFormat.Ean13, BarcodeFormat.Ean8, BarcodeFormat.UpcA,
           BarcodeFormat.UpcE, BarcodeFormat.Code128, BarcodeFormat.Code39,
-          BarcodeFormat.Itf, BarcodeFormat.Codabar,
+          BarcodeFormat.Itf, BarcodeFormat.Codabar, BarcodeFormat.QrCode,
         ],
         lensFacing: LensFacing.Back,
       });

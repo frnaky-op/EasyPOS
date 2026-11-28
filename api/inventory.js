@@ -15,6 +15,8 @@ const validFileTypes = [
     "image/webp"];
 const maxFileSize = 2097152 //2MB = 2*1024*1024
 const validator = require("validator");
+const crypto = require('crypto');
+const { validPrice, priceHistory, pricingTimeline } = require('./pricing');
 const appName = process.env.APPNAME;
 const appData = process.env.APPDATA;
 const dbPath = path.join(
@@ -28,7 +30,7 @@ const dbPath = path.join(
 const storage = multer.diskStorage({
     destination: path.join(appData, appName, "uploads"),
     filename: function (req, file, callback) {
-        callback(null, Date.now()+path.extname(file.originalname));
+        callback(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${path.extname(file.originalname)}`);
     },
 });
 
@@ -89,6 +91,31 @@ app.get("/", function (req, res) {
  * @param {Object} res response object.
  * @returns {void}
  */
+app.get('/product/new-code', function (_req, res) {
+    function generate(remaining) {
+        if (!remaining) return res.status(503).json({ error: 'Impossible de générer un code unique.' });
+        const code = `EP${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+        inventoryDB.findOne({ barcode: code }, function (error, existing) {
+            if (error) return res.sendStatus(500);
+            if (existing) return generate(remaining - 1);
+            res.json({ code });
+        });
+    }
+    generate(5);
+});
+app.get('/product/:productId/pricing', function (req, res) {
+    const id = Number(req.params.productId);
+    if (!Number.isSafeInteger(id)) return res.sendStatus(400);
+    inventoryDB.findOne({ _id: id }, function (error, product) {
+        if (error) return res.sendStatus(500);
+        if (!product) return res.sendStatus(404);
+        app.receiptsDB.find({}, function (receiptError, receipts) {
+            if (receiptError) return res.sendStatus(500);
+            res.json({ purchasePrice: product.purchasePrice ?? null, sellingPrice: product.price,
+                history: pricingTimeline(product, receipts) });
+        });
+    });
+});
 app.get("/product/:productId", function (req, res) {
     if (!req.params.productId) {
         res.status(500).send("ID field is required.");
@@ -204,35 +231,21 @@ app.post("/product", function (req, res) {
     }
 
 
-    if (validator.escape(req.body.remove) === "1") {
-            try {
-                let imgPath = path.join(
-                appData,
-                appName,
-                "uploads",
-                image,
-                );
+    const removedImage = validator.escape(req.body.remove) === "1" && !req.file ? image : '';
+    if (removedImage) image = '';
 
-                if (!req.file) {
-                fs.unlinkSync(imgPath);
-                image = "";
-                }
-                
-            } catch (err) {
-                console.error(err);
-                res.status(500).json({
-                    error: "Internal Server Error",
-                    message: "An unexpected error occurred.",
-                });
-            }
-
-        }
-
+    const purchasePrice = validPrice(req.body.purchasePrice);
+    const sellingPrice = validPrice(req.body.price, true);
+    if (purchasePrice === undefined || sellingPrice === undefined) {
+        if (req.file) fs.promises.unlink(req.file.path).catch(() => {});
+        return res.status(400).json({ error: 'Prix invalide', message: "Saisissez un prix d'achat et un prix de vente valides." });
+    }
     let Product = {
         _id: parseInt(validator.escape(req.body.id)),
         barcode: validator.escape(req.body.barcode).trim(),
         expirationDate: validator.escape(req.body.expirationDate),
-        price: validator.escape(req.body.price),
+        price: sellingPrice,
+        purchasePrice,
         category: validator.escape(req.body.category),
         supplier: validator.escape(req.body.supplier || ""),
         quantity:
@@ -243,8 +256,21 @@ app.post("/product", function (req, res) {
         stock: req.body.stock === "on" ? 0 : 1,
         minStock: validator.escape(req.body.minStock),
         img: image,
+        imageVersion: req.file ? crypto.randomBytes(8).toString('hex') : undefined,
     };
 
+    const barcodeNumber = Number(validator.unescape(Product.barcode));
+    const barcodeValues = [Product.barcode];
+    if (Number.isSafeInteger(barcodeNumber)) barcodeValues.push(barcodeNumber);
+    inventoryDB.findOne({ barcode: { $in: barcodeValues } }, function (lookupError, duplicate) {
+    if (lookupError) {
+        if (req.file) fs.promises.unlink(req.file.path).catch(() => {});
+        return res.status(500).json({ error: 'Impossible de vérifier le code-barres.' });
+    }
+    if (duplicate && duplicate._id !== Product._id) {
+        if (req.file) fs.promises.unlink(req.file.path).catch(() => {});
+        return res.status(409).json({ error: 'Ce code-barres appartient déjà à un autre produit.' });
+    }
     if (validator.escape(req.body.id) === "") {
         generateUniqueProductId(function (idErr, productId) {
             if (idErr) {
@@ -257,8 +283,10 @@ app.post("/product", function (req, res) {
             }
 
             Product._id = productId;
+            Product.priceHistory = priceHistory(null, purchasePrice, sellingPrice);
             inventoryDB.insert(Product, function (err, product) {
                 if (err) {
+                    if (req.file) fs.promises.unlink(req.file.path).catch(() => {});
                     console.error(err);
                     res.status(500).json({
                         error: "Internal Server Error",
@@ -270,28 +298,33 @@ app.post("/product", function (req, res) {
             });
         });
     } else {
-        const { _id, ...editableProduct } = Product;
-        editableProduct.priceBasis = 'manual';
-        editableProduct.reviewRequired = false;
-        inventoryDB.update(
-            {
-                _id: parseInt(validator.escape(req.body.id)),
-            },
-            { $set: editableProduct },
-            {},
-            function (err, numReplaced, product) {
+        inventoryDB.findOne({ _id: Product._id }, function (findError, existing) {
+            if (findError || !existing) {
+                if (req.file) fs.promises.unlink(req.file.path).catch(() => {});
+                return res.status(findError ? 500 : 404).json({ error: 'Produit introuvable.' });
+            }
+            const { _id, ...editableProduct } = Product;
+            editableProduct.purchasePrice = purchasePrice ?? validPrice(existing.purchasePrice);
+            editableProduct.imageVersion = req.file ? Product.imageVersion : existing.imageVersion;
+            editableProduct.priceHistory = priceHistory(existing, editableProduct.purchasePrice, sellingPrice);
+            editableProduct.priceBasis = 'manual';
+            editableProduct.reviewRequired = false;
+            inventoryDB.update({ _id: Product._id }, { $set: editableProduct }, {}, function (err) {
                 if (err) {
+                    if (req.file) fs.promises.unlink(req.file.path).catch(() => {});
                     console.error(err);
                     res.status(500).json({
                         error: "Internal Server Error",
                         message: "An unexpected error occurred.",
                     });
                 } else {
+                    if (removedImage) fs.promises.unlink(path.join(appData, appName, 'uploads', removedImage)).catch(() => {});
                     res.sendStatus(200);
                 }
-            },
-        );
+            });
+        });
     }
+    });
     });
 });
 

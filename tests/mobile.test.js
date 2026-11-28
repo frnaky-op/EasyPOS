@@ -10,6 +10,7 @@ const { createMobileApp } = require('../mobile/server');
 test('paired phone can scan, create and update products without exposing inventory to unpaired phones', async t => {
   const inventoryDB = new Datastore({ inMemoryOnly: true, autoload: true });
   const categoryDB = new Datastore({ inMemoryOnly: true, autoload: true });
+  const receiptsDB = new Datastore({ inMemoryOnly: true, autoload: true });
   await new Promise((resolve, reject) => categoryDB.insert({ _id: 7, name: 'Outillage' }, error => error ? reject(error) : resolve()));
   const uploadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'easypos-mobile-'));
   t.after(() => fs.rmSync(uploadsDir, { recursive: true, force: true }));
@@ -19,7 +20,7 @@ test('paired phone can scan, create and update products without exposing invento
     packageId: 'com.easypos.companion', versionCode: 3, versionName: '1.2.0', size: 8,
     sha256: crypto.createHash('sha256').update('test apk').digest('hex'),
   }));
-  const app = createMobileApp({ inventoryDB, categoryDB, uploadsDir, pairingCode: '12345678', androidApkPath, iosInstallUrl: 'https://testflight.apple.com/join/example' });
+  const app = createMobileApp({ inventoryDB, categoryDB, receiptsDB, listSuppliers: done => done(null, [{ name: 'Araplast' }]), uploadsDir, pairingCode: '12345678', androidApkPath, iosInstallUrl: 'https://testflight.apple.com/join/example' });
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise(resolve => server.close(resolve)));
   await new Promise(resolve => server.once('listening', resolve));
@@ -64,26 +65,40 @@ test('paired phone can scan, create and update products without exposing invento
   const session = await (await get('/api/session', { headers: { Cookie: cookie } })).json();
   assert.ok(session.csrf);
   assert.equal((await get('/api/categories', { headers: { Cookie: cookie } })).status, 200);
+  assert.deepEqual(await (await get('/api/suppliers', { headers: { Cookie: cookie } })).json(), ['Araplast']);
+  const generated = await (await get('/api/product/new-code', { headers: { Cookie: cookie } })).json();
+  assert.match(generated.code, /^EP[A-F0-9]{12}$/);
+  assert.match(generated.qr, /^data:image\/png;base64,/);
 
   const form = new FormData();
-  for (const [key, value] of Object.entries({ barcode: '6110001234567', name: 'Perceuse Bosch', price: '845,00', category: '7', quantity: '100', minStock: '5' })) form.set(key, value);
+  for (const [key, value] of Object.entries({ barcode: '6110001234567', name: 'Perceuse Bosch', purchasePrice: '560,00', price: '845,00', category: '7', quantity: '100', minStock: '5' })) form.set(key, value);
   assert.equal((await get('/api/product', { method: 'POST', headers: { Cookie: cookie }, body: form })).status, 403);
   const createdResponse = await get('/api/product', { method: 'POST', headers: { Cookie: cookie, 'x-mobile-csrf': session.csrf }, body: form });
   assert.equal(createdResponse.status, 201);
   const created = (await createdResponse.json()).product;
   assert.equal(created.price, '845.00');
+  assert.equal(created.purchasePrice, '560.00');
+  const productQr = await (await get(`/api/product/${created.id}/qr`, { headers: { Cookie: cookie } })).json();
+  assert.equal(productQr.code, created.barcode);
+  assert.match(productQr.qr, /^data:image\/png;base64,/);
   assert.equal(created.quantity, 100);
   assert.equal((await get('/api/product', { method: 'POST', headers: { Cookie: cookie, 'x-mobile-csrf': session.csrf }, body: form })).status, 409);
   const lookedUp = await (await get('/api/product?barcode=6110001234567', { headers: { Cookie: cookie } })).json();
   assert.equal(lookedUp.product.id, created.id);
   form.set('id', String(created.id));
   form.set('quantity', '95');
+  form.set('price', '899,00');
   form.set('photo', new Blob([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')], { type: 'image/png' }), 'product.png');
   const updated = await get('/api/product', { method: 'POST', headers: { Cookie: cookie, 'x-mobile-csrf': session.csrf }, body: form });
   assert.equal(updated.status, 200);
   const updatedProduct = (await updated.json()).product;
   assert.equal(updatedProduct.quantity, 95);
   assert.ok(updatedProduct.image);
+  assert.match(updatedProduct.image, /\?v=/);
+  await new Promise((resolve, reject) => receiptsDB.insert({ postedAt: '2026-01-02T00:00:00.000Z', reference: 'F-1', lines: [{ productId: created.id, quantity: 3, unitCost: 620 }] }, error => error ? reject(error) : resolve()));
+  const pricing = await (await get(`/api/product/${created.id}/pricing`, { headers: { Cookie: cookie } })).json();
+  assert.equal(pricing.history.filter(item => item.source === 'product').length, 2);
+  assert.equal(pricing.history.find(item => item.source === 'receiving').purchasePrice, '620.00');
   assert.equal((await get(updatedProduct.image)).status, 401);
   assert.equal((await get(updatedProduct.image, { headers: { Cookie: cookie } })).status, 200);
   const nativeAgain = await get('/api/pair', { method: 'POST', headers: { Origin: nativeOrigin, 'Content-Type': 'application/json' }, body: JSON.stringify({ code: '12345678' }) });

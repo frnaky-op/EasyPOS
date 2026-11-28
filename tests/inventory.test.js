@@ -37,13 +37,22 @@ test('paid sales reduce stock once, including held orders', async () => {
   try {
     const form = new FormData();
     for (const [key, value] of Object.entries({
-      id: '', barcode: '12345', expirationDate: '31-Dec-2030', price: '5.00',
+      id: '', barcode: '12345', expirationDate: '31-Dec-2030', purchasePrice: '3.00', price: '5.00',
       category: 'Test', supplier: '', quantity: '10', name: 'Test product',
       minStock: '1', img: '', remove: '0',
     })) form.append(key, value);
     assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 200);
     const product = await stock();
     assert.equal(Number(product.quantity), 10);
+    assert.equal(product.purchasePrice, '3.00');
+    const pricing = await (await fetch(`${base}/inventory/product/${product._id}/pricing`)).json();
+    assert.equal(pricing.history[0].purchasePrice, '3.00');
+    assert.equal(pricing.history[0].sellingPrice, '5.00');
+    const generated = await (await fetch(`${base}/inventory/product/new-code`)).json();
+    assert.match(generated.code, /^EP[A-F0-9]{12}$/);
+    assert.notEqual(generated.code, product.barcode);
+    assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 409);
+    assert.equal((await fetch(`${base}/inventory/products`).then(r => r.json())).filter(item => item.barcode === '12345').length, 1);
 
     const paid = {
       _id: 101, order: 101, status: 1, paid: '20.00', total: '5.00',

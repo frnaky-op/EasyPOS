@@ -53,6 +53,7 @@ module.exports = function createSuppliersApi(inventoryDB, receiptsDB) {
     receiptsDB.find({}, { supplier: 1 }, (err, rows) => finish("receipts", err, rows));
     supplierDB.find({}, (err, rows) => finish("suppliers", err, rows));
   }
+  app.listSuppliers = readDirectory;
 
   function payload(body) {
     const item = {};

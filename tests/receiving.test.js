@@ -16,7 +16,7 @@ test('supplier receipt increases each product once and records movements', async
   async function createProduct(name, barcode) {
     const form = new FormData();
     for (const [key, value] of Object.entries({
-      id: '', barcode, expirationDate: '', price: '12.00', category: 'PPR',
+      id: '', barcode, expirationDate: '', purchasePrice: '3.00', price: '12.00', category: 'PPR',
       supplier: 'Araplast', quantity: '10', name, minStock: '2', img: '', remove: '0',
     })) form.append(key, value);
     assert.equal((await fetch(`${base}/product`, { method: 'POST', body: form })).status, 200);
@@ -40,6 +40,9 @@ test('supplier receipt increases each product once and records movements', async
     assert.equal(response.status, 201);
     assert.equal((await response.json()).total, 15.75);
     assert.equal(Number((await fetch(`${base}/product/${pipe._id}`).then(r => r.json())).quantity), 15);
+    const pricing = await fetch(`${base}/product/${pipe._id}/pricing`).then(r => r.json());
+    assert.equal(pricing.history.length, 2);
+    assert.equal(pricing.history.find(item => item.source === 'receiving').purchasePrice, '2.40');
     assert.equal(Number((await fetch(`${base}/product/${fitting._id}`).then(r => r.json())).quantity), 13);
     assert.equal((await post(receipt)).status, 409);
     assert.equal(Number((await fetch(`${base}/product/${pipe._id}`).then(r => r.json())).quantity), 15);

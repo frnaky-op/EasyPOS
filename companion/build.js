@@ -19,8 +19,10 @@ html = html.replace('<link rel="stylesheet" href="./app.css">', '<link rel="styl
 fs.writeFileSync(path.join(output, 'index.html'), html);
 
 copy('mobile/app.css', 'app.css');
+copy('mobile/improvements.css', 'improvements.css');
 copy('mobile/app.js', 'app.js');
 copy('mobile/pairing.js', 'pairing.js');
+copy('mobile/price-chart.js', 'price-chart.js');
 copy('assets/i18n/catalog.tsv', 'catalog.tsv');
 copy('assets/images/easypos-logo-concept.png', 'logo.png');
 copy('node_modules/@zxing/browser/umd/zxing-browser.min.js', 'scanner.js');

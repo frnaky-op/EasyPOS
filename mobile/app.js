@@ -33,6 +33,12 @@
   let updateChecking = false;
   let connectionCheckBusy = false;
   const imageCache = new Map();
+  const imageObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+    for (const entry of entries) if (entry.isIntersecting) {
+      imageObserver.unobserve(entry.target);
+      loadProductImage(entry.target, entry.target.dataset.imageSource);
+    }
+  }, { rootMargin: '240px' }) : null;
   let language = localStorage.getItem('easypos_mobile_language') || 'fr';
   const translations = { fr: {}, en: {}, ar: {} };
   const originalText = new WeakMap();
@@ -167,7 +173,7 @@
   async function showWorkspace() {
     const session = await request('/api/session');
     csrf = session.csrf;
-    await Promise.all([loadCategories(), loadCustomers()]);
+    await Promise.all([loadCategories(), loadCustomers(), loadSuppliers().catch(() => {})]);
     showScreen('posScreen');
     await loadPosProducts();
     checkForUpdates().catch(() => {});
@@ -257,6 +263,20 @@
     select.replaceChildren(new Option(t('Client comptoir'), ''));
     for (const customer of customers) select.add(new Option(customer.name, customer.id));
   }
+  async function loadSuppliers() {
+    const suppliers = await request('/api/suppliers');
+    const select = $('supplierPreset');
+    const selected = select.value;
+    select.replaceChildren(new Option(t('Aucun fournisseur'), ''), ...suppliers.map(name => new Option(name, name)), new Option(t('Saisir un autre fournisseur'), '__other'));
+    select.value = selected;
+    if (select.value !== selected) select.value = '';
+  }
+  function selectSupplier(name = '') {
+    const select = $('supplierPreset');
+    select.value = [...select.options].some(option => option.value === name) ? name : name ? '__other' : '';
+    $('supplier').hidden = select.value !== '__other';
+    $('supplier').value = name;
+  }
   function renderFilters() {
     const container = $('posFilters');
     container.replaceChildren();
@@ -269,23 +289,43 @@
       container.append(button);
     }
   }
-  function setProductImage(element, source) {
-    if (!companion || !source?.startsWith('/api/image/')) { element.src = source; return; }
-    const key = `${companion.getServerUrl()}${source}`;
+  async function loadProductImage(element, source) {
+    if (!source || element.dataset.imageSource !== source) return;
+    if (!companion || !source.startsWith('/api/image/')) { element.src = source; return; }
+    const imageUrl = companion.apiUrl(source);
+    const key = `${companion.getToken()?.slice(0, 16) || ''}:${imageUrl}`;
     if (!imageCache.has(key)) {
-      imageCache.set(key, fetch(companion.apiUrl(source), {
-        headers: { Authorization: `Bearer ${companion.getToken()}` }, credentials: 'omit',
-      }).then(response => {
-        if (!response.ok) throw new Error('Image unavailable');
-        return response.blob();
-      }).then(blob => URL.createObjectURL(blob)).catch(error => { imageCache.delete(key); throw error; }));
+      imageCache.set(key, (async () => {
+        const cache = 'caches' in window ? await caches.open(`easypos-images-${companion.getToken()?.slice(0, 16) || 'browser'}`).catch(() => null) : null;
+        let response = cache && await cache.match(imageUrl).catch(() => null);
+        if (!response) {
+          response = await fetch(imageUrl, { headers: { Authorization: `Bearer ${companion.getToken()}` }, credentials: 'omit' });
+          if (!response.ok) throw new Error('Image unavailable');
+          if (cache) {
+            await cache.put(imageUrl, response.clone()).catch(() => {});
+            const keys = await cache.keys().catch(() => []);
+            if (keys.length > 150) await cache.delete(keys[0]).catch(() => {});
+          }
+        }
+        return URL.createObjectURL(await response.blob());
+      })().catch(error => { imageCache.delete(key); throw error; }));
     }
-    imageCache.get(key).then(url => { element.src = url; }).catch(() => {});
+    imageCache.get(key).then(url => { if (element.dataset.imageSource === source) element.src = url; }).catch(() => {});
+  }
+  function setProductImage(element, source, lazy = false) {
+    element.dataset.imageSource = source || '';
+    element.removeAttribute('src');
+    if (lazy && imageObserver) imageObserver.observe(element);
+    else loadProductImage(element, source);
+  }
+  function clearProductImages(container) {
+    if (imageObserver) container.querySelectorAll('img[data-image-source]').forEach(image => imageObserver.unobserve(image));
+    container.replaceChildren();
   }
   function productImage(product, className = '') {
     if (product.image) {
       const image = document.createElement('img');
-      setProductImage(image, product.image);
+      setProductImage(image, product.image, true);
       image.alt = '';
       image.loading = 'lazy';
       if (className) image.className = className;
@@ -312,7 +352,7 @@
     const page = append ? productPage + 1 : 1;
     const query = $('productSearch').value.trim();
     const result = await request(`/api/products?q=${encodeURIComponent(query)}&page=${page}`);
-    if (!append) $('productList').replaceChildren();
+    if (!append) clearProductImages($('productList'));
     productPage = page; productTotal = result.total;
     for (const product of result.items) $('productList').append(catalogueRow(product));
     if (!result.total) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = t('Aucun produit trouvé.'); $('productList').append(empty); }
@@ -338,7 +378,7 @@
     const page = append ? stockPage + 1 : 1;
     const query = $('stockSearch').value.trim();
     const result = await request(`/api/products?q=${encodeURIComponent(query)}&stock=${stockFilter}&page=${page}`);
-    if (!append) $('stockList').replaceChildren();
+    if (!append) clearProductImages($('stockList'));
     stockPage = page;
     $('stockCount').textContent = `${result.total} ${t('produits au total')}`;
     for (const product of result.items) $('stockList').append(stockRow(product));
@@ -368,7 +408,7 @@
     const page = append ? posPage + 1 : 1;
     const query = $('posSearch').value.trim();
     const result = await request(`/api/products?q=${encodeURIComponent(query)}&category=${encodeURIComponent(category)}&page=${page}`);
-    if (!append) $('posProducts').replaceChildren();
+    if (!append) clearProductImages($('posProducts'));
     posPage = page; posTotal = result.total;
     $('posCount').textContent = `${result.total} ${t('produits au total')}`;
     for (const product of result.items) $('posProducts').append(posCard(product));
@@ -439,6 +479,11 @@
     form.reset();
     $('productId').value = '';
     $('quantity').value = '100'; $('minStock').value = '5';
+    $('purchasePrice').required = true;
+    selectSupplier();
+    $('generateProductQr').hidden = false;
+    $('mobilePriceHistory').hidden = true; $('mobilePriceChart').replaceChildren();
+    $('generatedQr').hidden = true; $('generatedQrImage').removeAttribute('src');
     $('formMode').textContent = t('NOUVEAU PRODUIT'); $('formTitle').textContent = t('Ajouter un produit');
     $('saveProduct').textContent = t('Enregistrer le produit');
     $('barcodeBanner').hidden = true; $('productSummary').hidden = true;
@@ -459,7 +504,20 @@
     resetProduct();
     $('productId').value = product.id; $('barcode').value = product.barcode;
     $('name').value = product.name; $('category').value = product.category;
-    $('supplier').value = product.supplier; $('price').value = product.price;
+    selectSupplier(product.supplier); $('price').value = product.price;
+    $('purchasePrice').value = product.purchasePrice ?? '';
+    $('purchasePrice').required = false;
+    $('generateProductQr').hidden = true;
+    request(`/api/product/${product.id}/qr`).then(data => {
+      if ($('productId').value !== String(product.id)) return;
+      $('generatedQrImage').src = data.qr;
+      $('generatedQrCode').textContent = data.code;
+      $('generatedQr').hidden = false;
+    }).catch(() => {});
+    $('mobilePriceHistory').hidden = false;
+    request(`/api/product/${product.id}/pricing`).then(data => {
+      if ($('productId').value === String(product.id)) window.EasyPOSPriceChart.renderPriceChart($('mobilePriceChart'), data.history, 'MAD', language);
+    }).catch(() => { $('mobilePriceHistory').hidden = true; });
     $('quantity').value = product.quantity; $('minStock').value = product.minStock;
     $('formMode').textContent = t('MODIFIER LE PRODUIT'); $('formTitle').textContent = t('Produit identifié');
     $('saveProduct').textContent = t('Enregistrer les modifications');
@@ -478,6 +536,7 @@
     resetProduct();
     $('barcode').value = barcode;
     if (barcode) showBarcode(barcode, false);
+    $('generateProductQr').hidden = Boolean(barcode);
     showScreen('productScreen');
   }
   async function lookup(barcode, forSale = false) {
@@ -588,7 +647,7 @@
     $('scanVideo').hidden = Boolean(companion);
     $('scanPhotoAction').hidden = pair;
     $('scanManual').hidden = pair;
-    $('scanGuide').textContent = t(pair ? 'Placez le QR de l’ordinateur dans le cadre' : 'Placez le code-barres dans le cadre');
+    $('scanGuide').textContent = t(pair ? 'Placez le QR de l’ordinateur dans le cadre' : 'Placez le code-barres ou QR dans le cadre');
     scanStatus('Ouverture de la caméra…');
     const session = scanSession;
     if (companion) {
@@ -597,7 +656,7 @@
         if (session !== scanSession) { await controls.stop(); return; }
         scanControls = controls;
         $('scanTorch').hidden = false;
-        scanStatus(pair ? 'Placez le QR de l’ordinateur dans le cadre' : 'Placez le code-barres dans le cadre');
+        scanStatus(pair ? 'Placez le QR de l’ordinateur dans le cadre' : 'Placez le code-barres ou QR dans le cadre');
       } catch (error) { if (session === scanSession) scanStatus(error.message); }
       return;
     }
@@ -608,10 +667,10 @@
     }
     try {
       const constraints = { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } };
-      const commonFormats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'codabar'];
+      const commonFormats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'codabar', 'qr_code'];
       const supported = window.BarcodeDetector?.getSupportedFormats ? await BarcodeDetector.getSupportedFormats() : [];
       const formats = commonFormats.filter(format => supported.includes(format));
-      if (formats.length) {
+      if (['ean_13', 'code_128', 'qr_code'].every(format => formats.includes(format))) {
         const detector = new BarcodeDetector({ formats });
         const stream = await navigator.mediaDevices.getUserMedia(constraints);
         if (session !== scanSession) { stream.getTracks().forEach(track => track.stop()); return; }
@@ -620,7 +679,7 @@
         await video.play();
         const track = stream.getVideoTracks()[0];
         $('scanTorch').hidden = !track?.getCapabilities?.().torch;
-        scanStatus('Placez le code-barres dans le cadre');
+        scanStatus('Placez le code-barres ou QR dans le cadre');
         const detect = async () => {
           if (session !== scanSession) return;
           if (!scanBusy && video.readyState >= 2) {
@@ -631,14 +690,14 @@
         };
         scanFrame = requestAnimationFrame(detect);
       } else {
-        const reader = new ZXingBrowser.BrowserMultiFormatOneDReader(undefined, { delayBetweenScanAttempts: 120, delayBetweenScanSuccess: 250 });
+        const reader = new ZXingBrowser.BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 120, delayBetweenScanSuccess: 250 });
         const controls = await reader.decodeFromConstraints(constraints, $('scanVideo'), result => {
           if (result) foundScan(result.getText(), session);
         });
         if (session !== scanSession) { controls.stop(); return; }
         scanControls = controls;
         $('scanTorch').hidden = typeof controls.switchTorch !== 'function';
-        scanStatus('Placez le code-barres dans le cadre');
+        scanStatus('Placez le code-barres ou QR dans le cadre');
       }
     } catch (error) {
       if (session !== scanSession) return;
@@ -741,7 +800,14 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkConnection(); });
     setInterval(checkConnection, 15000);
   }
-  $('language').addEventListener('change', event => { language = ['fr', 'en', 'ar'].includes(event.target.value) ? event.target.value : 'fr'; localStorage.setItem('easypos_mobile_language', language); localize(); renderFilters(); updateCartButton(); renderCart(); renderScannedQuantity(); if (!$('stockScreen').hidden) loadStock().catch(error => message(error.message, true)); });
+  $('language').addEventListener('change', event => {
+    language = ['fr', 'en', 'ar'].includes(event.target.value) ? event.target.value : 'fr';
+    localStorage.setItem('easypos_mobile_language', language);
+    localize(); renderFilters(); updateCartButton(); renderCart(); renderScannedQuantity();
+    if (!$('stockScreen').hidden) loadStock().catch(error => message(error.message, true));
+    if (!$('productScreen').hidden && $('productId').value) request(`/api/product/${$('productId').value}/pricing`)
+      .then(data => window.EasyPOSPriceChart.renderPriceChart($('mobilePriceChart'), data.history, 'MAD', language)).catch(() => {});
+  });
   $('logout').addEventListener('click', async () => { try { await request('/api/logout', { method: 'POST', headers: { 'x-mobile-csrf': csrf } }); } catch (error) { message(error.message, true); } if (companion) companion.clearToken(); cart.clear(); showPair(); });
   const goCatalogue = () => { showScreen('catalogueScreen'); loadProducts().catch(error => message(error.message, true)); };
   const goPos = () => { showScreen('posScreen'); loadPosProducts().catch(error => message(error.message, true)); };
@@ -804,6 +870,24 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden && !$('scanOverlay').hidden) stopScanner(); });
   window.addEventListener('pagehide', stopScanner);
   $('showForm').addEventListener('click', () => newProduct());
+  $('supplierPreset').addEventListener('change', event => {
+    const choice = event.target.value;
+    $('supplier').hidden = choice !== '__other';
+    $('supplier').value = choice === '__other' ? '' : choice;
+    if (choice === '__other') $('supplier').focus();
+  });
+  $('generateProductQr').addEventListener('click', async () => {
+    const button = $('generateProductQr'); button.disabled = true;
+    try {
+      const generated = await request('/api/product/new-code');
+      $('barcode').value = generated.code;
+      $('generatedQrImage').src = generated.qr;
+      $('generatedQrCode').textContent = generated.code;
+      $('generatedQr').hidden = false;
+    } catch (error) { message(error.message, true); }
+    finally { button.disabled = false; }
+  });
+  $('barcode').addEventListener('input', () => { if ($('barcode').value !== $('generatedQrCode').textContent) $('generatedQr').hidden = true; });
   $('productBack').addEventListener('click', () => showScreen(productReturnScreen));
   $('checkoutBack').addEventListener('click', () => showScreen('posScreen'));
   $('cartToggle').addEventListener('click', showCheckout);
@@ -821,7 +905,7 @@
   $('photo').addEventListener('change', async event => {
     const file = event.currentTarget.files[0]; if (!file) return;
     try {
-      photoFile = file.size > 2 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ? await compressPhoto(file) : file;
+      photoFile = await compressPhoto(file);
       if (photoFile.size > 2 * 1024 * 1024) throw new Error('Photo trop volumineuse. Choisissez une autre image.');
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       photoUrl = URL.createObjectURL(photoFile);
@@ -834,6 +918,7 @@
     try {
       const data = new FormData(form); if (photoFile) data.set('photo', photoFile, photoFile.name);
       const result = await request('/api/product', { method: 'POST', headers: { 'x-mobile-csrf': csrf }, body: data });
+      await loadSuppliers().catch(() => {});
       message(`${result.product.name} ${t('enregistré.')}`);
       const returnScreen = productReturnScreen;
       resetProduct(); $('barcodeSearch').value = ''; showScreen(returnScreen);

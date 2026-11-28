@@ -1,0 +1,20 @@
+.language-control{display:flex;align-items:center;gap:3px;min-width:0;border:1px solid #d5dfdf;border-radius:9px;padding-inline-start:7px;background:#fff}
+.language-control span{font-size:15px}
+.topbar .language-control select{width:90px;max-width:24vw;height:34px;padding:0 18px 0 3px;border:0;background:transparent;color:#182c34;text-align:start;font-size:11px;font-weight:700}
+.scan-pos{border:0}
+.scan-frame{height:min(55vw,220px);min-height:150px}
+.pos-photo{width:100%;min-width:0;overflow:hidden}
+.pos-photo img{display:block;min-width:0;max-width:100%;max-height:100%;object-fit:contain}
+.product-row,.cart-line,.product-summary,.scanned-product-details{overflow:hidden}
+.product-row>img,.cart-line>img,.product-summary>img,.scanned-product-details>img{max-width:100%;min-width:0}
+.secondary-action{margin-top:10px;padding:10px 12px;border:1px solid #b8d0d3;border-radius:9px;background:#fff;color:#236e78;font-size:12px;font-weight:750}
+.generated-qr{display:grid;justify-items:center;gap:6px;margin-top:10px;padding:12px;border:1px solid #dce5e8;border-radius:9px}
+.generated-qr img{width:160px;height:160px;max-width:100%;object-fit:contain}
+.generated-qr span{font-size:12px;font-weight:750;letter-spacing:.05em}
+.price-history{margin-top:20px;padding:15px;border:1px solid #dce5e8;border-radius:10px;background:#fff}
+.price-history>strong{font-size:14px}
+.price-chart{display:grid;gap:7px;margin-top:10px}
+.price-chart-row{display:grid;grid-template-columns:80px 1fr auto;gap:8px;align-items:center;font-size:11px}
+.price-chart-row .bar{height:8px;border-radius:10px;background:#236e78}
+.price-chart-row.buy .bar{background:#e8a53a}
+.price-chart-row small{color:#69808a}

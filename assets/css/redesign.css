@@ -288,6 +288,11 @@ body.catalogue-open { overflow: hidden; }
 
 /* Figma product editor: full-page, three-panel form. */
 #newProduct[hidden] { display: none !important; }
+.product-generate-code{margin-top:8px;padding:8px 11px;border:1px solid var(--pos-line);border-radius:8px;background:var(--pos-surface);color:var(--pos-green);font-size:12px;font-weight:700}
+.product-generated-qr:not([hidden]){display:grid;justify-items:center;gap:5px;margin-top:8px;padding:10px;border:1px solid var(--pos-line);border-radius:8px}
+.product-generated-qr img{width:150px;height:150px}.product-generated-qr strong{font-size:12px;letter-spacing:.05em}
+#productDetailsPriceChart{display:block;margin-top:12px;min-height:100px;width:100%}
+.product-fiche-qr{display:block;width:150px;height:150px;object-fit:contain;margin:12px 0 4px}.product-fiche-barcode>a{display:inline-block;margin-top:5px;color:var(--pos-green);font-weight:700}
 #newProduct:not([hidden]) { display: block !important; }
 .product-editor-page { padding: 0 18px; }
 .product-editor-page form { display: flex; flex-direction: column; min-height: calc(100vh - 70px); }

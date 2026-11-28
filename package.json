@@ -1,7 +1,7 @@
 {
   "name": "PharmaSpot",
   "productName": "EasyPOS",
-  "version": "1.8.4",
+  "version": "1.8.5",
   "description": "Open-source point of sale for hardware and general retail shops",
   "author": "Patterns Digital Limited",
   "credits": "electronjs.org",
@@ -10,7 +10,9 @@
   "main": "start.js",
   "build": {
     "appId": "com.easypos.desktop",
-    "asarUnpack": ["mobile/downloads/*.apk"],
+    "asarUnpack": [
+      "mobile/downloads/*.apk"
+    ],
     "directories": {
       "buildResources": "assets",
       "output": "dist"
