@@ -6,6 +6,7 @@ const multer = require('multer');
 const os = require('os');
 const path = require('path');
 const validator = require('validator');
+const moment = require('moment');
 const QRCode = require('qrcode');
 const { validPrice, priceHistory, pricingTimeline } = require('../api/pricing');
 const { readAndroidUpdate } = require('./update');
@@ -49,6 +50,8 @@ function publicProduct(product) {
     quantity: Number(product.quantity || 0),
     minStock: Number(product.minStock || 0),
     stock: product.stock !== 0,
+    canExpire: Boolean(product.expirationDate && product.canExpire !== false),
+    expirationDate: product.expirationDate && product.canExpire !== false ? moment(product.expirationDate, 'DD-MMM-YYYY', true).format('YYYY-MM-DD') : '',
     image: product.img ? `/api/image/${encodeURIComponent(path.basename(product.img))}?v=${encodeURIComponent(product.imageVersion || path.basename(product.img))}` : '',
   };
 }
@@ -255,6 +258,9 @@ function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, 
     for (const line of lines) quantities.set(Number(line.id), (quantities.get(Number(line.id)) || 0) + Number(line.quantity));
     const products = await query(inventoryDB, 'find', { _id: { $in: [...quantities.keys()] } });
     if (products.length !== quantities.size) return res.status(409).json({ error: 'Un produit du panier est introuvable.' });
+    if (products.some(product => product.expirationDate && product.canExpire !== false && moment(product.expirationDate, 'DD-MMM-YYYY', true).isSameOrBefore(moment(), 'day'))) {
+      return res.status(409).json({ error: 'Un produit du panier a expiré.' });
+    }
     const items = products.map(product => ({
       id: product._id, sku: validator.unescape(String(product.barcode || product._id)),
       product_name: validator.unescape(String(product.name || '')), price: Number(product.price), quantity: quantities.get(product._id),
@@ -306,6 +312,9 @@ function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, 
     const minStock = Number(body.minStock === '' || body.minStock === undefined ? 5 : body.minStock);
     const category = String(body.category || '');
     const supplier = String(body.supplier || '').trim();
+    const canExpire = body.canExpire === 'on';
+    const expiry = moment(String(body.expirationDate || ''), 'YYYY-MM-DD', true);
+    if (canExpire && !expiry.isValid()) return res.status(400).json({ error: "Indiquez une date d'expiration valide." });
     if ((id !== null && !Number.isSafeInteger(id)) || !barcode || barcode.length > 80 || !name || name.length > 180 ||
         !/^\d{1,8}(?:\.\d{1,2})?$/.test(price) || purchasePrice === undefined ||
         !Number.isSafeInteger(quantity) || quantity < 0 || quantity > 1000000 ||
@@ -316,6 +325,7 @@ function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, 
     if (!categories.some(item => String(item._id) === category)) return res.status(400).json({ error: 'Catégorie inconnue.' });
     const existing = id === null ? null : await query(inventoryDB, 'findOne', { _id: id });
     if (id !== null && !existing) return res.status(404).json({ error: 'Produit introuvable.' });
+    const managesExpiration = body.expirationManaged === '1' || body.canExpire === 'on' || body.expirationDate !== undefined;
     const numericBarcode = Number(barcode);
     const barcodeValues = [validator.escape(barcode)];
     if (Number.isSafeInteger(numericBarcode)) barcodeValues.push(numericBarcode);
@@ -338,6 +348,8 @@ function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, 
     const product = {
       barcode: validator.escape(barcode), name: validator.escape(name), category,
       supplier: validator.escape(supplier), price: price, quantity, minStock,
+      canExpire: managesExpiration ? canExpire : Boolean(existing?.expirationDate && existing?.canExpire !== false),
+      expirationDate: managesExpiration ? (canExpire ? expiry.format('DD-MMM-YYYY') : '') : (existing?.expirationDate || ''),
       purchasePrice: purchasePrice ?? existing?.purchasePrice ?? null,
       stock: existing ? existing.stock : 1, img: image, priceBasis: 'manual', reviewRequired: false,
     };

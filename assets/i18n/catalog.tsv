@@ -211,6 +211,10 @@ Prix de vente *	Selling price *	سعر البيع *
 Stock initial	Initial stock	المخزون الأولي
 Stock minimum	Minimum stock	الحد الأدنى للمخزون
 Date d'expiration	Expiry date	تاريخ الصلاحية
+Date d'expiration *	Expiry date *	تاريخ الصلاحية *
+Ce produit a une date d'expiration	This product has an expiry date	لهذا المنتج تاريخ صلاحية
+Produit expiré.	Product expired.	انتهت صلاحية المنتج.
+Indiquez la date d'expiration du produit.	Enter the product's expiry date.	أدخل تاريخ صلاحية المنتج.
 Désactiver le contrôle du stock	Disable stock tracking	تعطيل تتبع المخزون
 Stock initial :	Initial stock:	المخزون الأولي:
 Une alerte s'affichera sous le stock minimum.	An alert appears below the minimum stock level.	يظهر تنبيه عند انخفاض المخزون عن الحد الأدنى.

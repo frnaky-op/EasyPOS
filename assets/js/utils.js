@@ -10,9 +10,11 @@ const moneyFormat = (amount, locale = "en-US") => {
 
 /** Date functions **/
 const isExpired = (dueDate) => {
-  let todayDate = moment();
-  return todayDate.isSameOrAfter(dueDate);
+  const expiry = moment.isMoment(dueDate) ? dueDate : moment(dueDate, [DATE_FORMAT, 'YYYY-MM-DD'], true);
+  return expiry.isValid() && moment().isSameOrAfter(expiry, 'day');
 };
+
+const productTracksExpiration = product => Boolean(product && product.expirationDate && product.canExpire !== false);
 
 const daysToExpire = (dueDate) => {
   let todayDate = moment();
@@ -102,6 +104,7 @@ module.exports = {
   DATE_FORMAT,
   moneyFormat,
   isExpired,
+  productTracksExpiration,
   getStockStatus,
   getFileHash,
   daysToExpire,

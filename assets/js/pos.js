@@ -106,6 +106,7 @@ const {
   DATE_FORMAT,
   moneyFormat,
   isExpired,
+  productTracksExpiration,
   daysToExpire,
   getStockStatus,
   checkFileExists,
@@ -213,6 +214,13 @@ $(function () {
     locale: {
       format: DATE_FORMAT,
     },
+  });
+  $("#expirationDate").val("");
+  $("#canExpire").on("change", function () {
+    const enabled = this.checked;
+    $("#expirationDateField").prop("hidden", !enabled);
+    $("#expirationDate").prop({ disabled: !enabled, required: enabled });
+    if (!enabled) $("#expirationDate").val("");
   });
 });
 
@@ -504,7 +512,7 @@ if (auth == undefined) {
           const name = validator.unescape(String(item.name || "Produit"));
           const imagePath = item.img && checkFileExists(path.join(img_path, item.img))
             ? path.join(img_path, item.img) : default_item_img;
-          const expired = item.expirationDate && isExpired(item.expirationDate);
+          const expired = productTracksExpiration(item) && isExpired(item.expirationDate);
           const stockStatus = getStockStatus(item.quantity, item.minStock);
           const tracked = Number(item.stock) === 1;
           const stockLabel = tracked ? String(item.quantity || 0) : "∞";
@@ -1191,7 +1199,7 @@ if (auth == undefined) {
 
     $.fn.addToCart = function (id, count, stock) {
       $.get(api + "inventory/product/" + id, function (product) {
-        if (isExpired(product.expirationDate)) {
+        if (productTracksExpiration(product) && isExpired(product.expirationDate)) {
           notiflix.Report.failure(
             "Expired",
             tf("{name} is expired! Please restock.", { name: product.name }),
@@ -1234,7 +1242,7 @@ if (auth == undefined) {
         processData: false,
         success: function (product) {
           $(".search-barcode-btn").html(searchBarCodeIcon);
-          const expired = isExpired(product.expirationDate);
+          const expired = productTracksExpiration(product) && isExpired(product.expirationDate);
           if (product._id != undefined && (product.stock != 1 || Number(product.quantity) >= 1) && !expired) {
             $(this).addProductToCart(product);
             $("#searchBarCode").get(0).reset();
@@ -2298,6 +2306,7 @@ if (auth == undefined) {
 
     function resetProductEditor() {
       $("#saveProduct").get(0).reset();
+      $("#canExpire").prop("checked", false).trigger("change");
       $("#product_id,#img,#remove_img").val("");
       $("#quantity").val(100);
       $("#minStock").val(5);
@@ -2400,6 +2409,11 @@ if (auth == undefined) {
         category.reportValidity();
         return;
       }
+      if ($("#canExpire").prop("checked") && !$("#expirationDate").val()) {
+        notiflix.Notify.failure("Indiquez la date d'expiration du produit.");
+        $("#expirationDate").trigger("click");
+        return;
+      }
       const isEdit = Boolean($("#product_id").val());
       const keepEditing = !isEdit && e.originalEvent?.submitter?.id === "createAndContinue";
       const buttons = $("#submitProduct,#createAndContinue").prop("disabled", true);
@@ -2497,6 +2511,7 @@ if (auth == undefined) {
       $("#supplier").val(product.supplier || "");
       $("#barcode").val(product.barcode || product._id);
       $("#expirationDate").val(product.expirationDate);
+      $("#canExpire").prop("checked", productTracksExpiration(product)).trigger("change");
       $("#minStock").val(product.minStock || 1);
       $("#product_id").val(product._id);
       $("#img").val(product.img || "");
@@ -2764,6 +2779,7 @@ if (auth == undefined) {
       $("#productDetailsStockSummary").text(product.stock == 1 ? tf("{count} unités disponibles", { count: product.quantity }) : t("Stock non suivi"));
       $("#productDetailsMinimum").text(product.minStock || "-");
       $("#productDetailsStockMinimum").text(product.minStock || "-");
+      $("#productDetailsExpiryField").prop("hidden", !productTracksExpiration(product));
       $("#productDetailsExpiry").text(product.expirationDate || "-");
       try {
         const code = barcodeValue({ ...product, barcode: validator.unescape(String(product.barcode || "")) });
@@ -2843,7 +2859,7 @@ if (auth == undefined) {
         }
         //calculate days to expiry
         product.expiryAlert = "";
-        if (!isExpired(expiryDate)) {
+        if (productTracksExpiration(product) && !isExpired(expiryDate)) {
           const diffDays = daysToExpire(expiryDate);
 
           if (diffDays > 0 && diffDays <= 30) {
@@ -2851,7 +2867,7 @@ if (auth == undefined) {
             product.expiryStatus = tf(diffDays === 1 ? "{count} day left" : "{count} days left", { count: diffDays });
             product.expiryAlert = `<p class="text-danger"><small><i class="${icon}"></i> ${product.expiryStatus}</small></p>`;
           }
-        } else {
+        } else if (productTracksExpiration(product) && isExpired(expiryDate)) {
           icon = "fa fa-exclamation-triangle";
           product.expiryStatus = "Expired";
           product.expiryAlert = `<p class="text-danger"><small><i class="${icon}"></i> ${product.expiryStatus}</small></p>`;

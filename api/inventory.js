@@ -229,10 +229,17 @@ app.post("/product", function (req, res) {
         if (req.file) fs.promises.unlink(req.file.path).catch(() => {});
         return res.status(400).json({ error: 'Prix invalide', message: "Saisissez un prix d'achat et un prix de vente valides." });
     }
+    const expirationDate = String(req.body.expirationDate || '').trim();
+    const canExpire = req.body.canExpire === 'on' || (req.body.canExpire === undefined && Boolean(expirationDate));
+    if (canExpire && !require('moment')(expirationDate, 'DD-MMM-YYYY', true).isValid()) {
+        if (req.file) fs.promises.unlink(req.file.path).catch(() => {});
+        return res.status(400).json({ error: 'Date d\'expiration invalide', message: "Indiquez une date d'expiration valide pour ce produit." });
+    }
     let Product = {
         _id: parseInt(validator.escape(req.body.id)),
         barcode: validator.escape(req.body.barcode).trim(),
-        expirationDate: validator.escape(req.body.expirationDate),
+        canExpire,
+        expirationDate: canExpire ? validator.escape(expirationDate) : '',
         price: sellingPrice,
         purchasePrice,
         category: validator.escape(req.body.category),

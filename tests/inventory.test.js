@@ -43,6 +43,8 @@ test('paid sales reduce stock once, including held orders', async () => {
     })) form.append(key, value);
     assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 200);
     const product = await stock();
+    assert.equal(product.canExpire, true);
+    assert.equal(product.expirationDate, '31-Dec-2030');
     assert.equal(Number(product.quantity), 10);
     assert.equal(product.purchasePrice, '3.00');
     const pricing = await (await fetch(`${base}/inventory/product/${product._id}/pricing`)).json();
@@ -54,6 +56,9 @@ test('paid sales reduce stock once, including held orders', async () => {
     assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 409);
     assert.equal((await fetch(`${base}/inventory/products`).then(r => r.json())).filter(item => item.barcode === '12345').length, 1);
     form.set('id', String(product._id));
+    form.set('expirationDate', 'not-a-date');
+    assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 400);
+    form.set('expirationDate', '31-Dec-2030');
     form.set('imagename', new Blob([Buffer.from('ffd8ffe000104a464946', 'hex')], { type: 'image/jpeg' }), 'product.jpg');
     assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 200);
     const uploaded = (await stock()).img;
@@ -66,6 +71,10 @@ test('paid sales reduce stock once, including held orders', async () => {
     form.set('remove', '1');
     assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 200);
     assert.equal((await stock()).img, '');
+    form.delete('expirationDate');
+    assert.equal((await fetch(`${base}/inventory/product`, { method: 'POST', body: form })).status, 200);
+    assert.equal((await stock()).canExpire, false);
+    assert.equal((await stock()).expirationDate, '');
     assert.ok(fs.existsSync(path.join(uploads, 'unrelated.jpg')));
 
     const paid = {

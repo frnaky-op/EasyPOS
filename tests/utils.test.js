@@ -7,6 +7,7 @@ const moment = require('moment');
 const {
   moneyFormat,
   isExpired,
+  productTracksExpiration,
   daysToExpire,
   checkFileExists,
   getFileHash,
@@ -21,6 +22,13 @@ describe('moneyFormat', () => {
 });
 
 describe('expiry dates', () => {
+  test('undated products and invalid dates never trigger expiration', () => {
+    assert.equal(isExpired(''), false);
+    assert.equal(isExpired('not a date'), false);
+    assert.equal(productTracksExpiration({ expirationDate: '' }), false);
+    assert.equal(productTracksExpiration({ expirationDate: '01-Jan-2020' }), true);
+    assert.equal(productTracksExpiration({ canExpire: false, expirationDate: '01-Jan-2020' }), false);
+  });
   test('future dates have days remaining', () => {
     const future = moment().add(3, 'days');
     assert.ok(daysToExpire(future.format('DD-MMM-YYYY')) > 0);

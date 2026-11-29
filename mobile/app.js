@@ -410,7 +410,7 @@
   function posCard(product) {
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'pos-card'; button.dataset.productId = product.id;
-    button.disabled = product.stock && product.quantity < 1;
+    button.disabled = (product.stock && product.quantity < 1) || productExpired(product);
     const photo = document.createElement('span'); photo.className = 'pos-photo'; photo.append(productImage(product));
     const stock = document.createElement('span'); stock.className = 'stock-chip'; stock.textContent = product.stock ? product.quantity : '∞';
     const name = document.createElement('strong'); name.textContent = product.name; name.setAttribute('translate', 'no');
@@ -432,7 +432,13 @@
     if (!result.total) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = t('Aucun produit trouvé.'); $('posProducts').append(empty); }
     $('morePosProducts').hidden = page * result.pageSize >= posTotal;
   }
+  function productExpired(product) {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return Boolean(product.canExpire && product.expirationDate && product.expirationDate <= today);
+  }
   function addToCart(product) {
+    if (productExpired(product)) { message('Produit expiré.', true); return false; }
     const current = cart.get(product.id);
     const next = (current?.quantity || 0) + 1;
     if (product.stock && next > product.quantity) { message('Stock insuffisant.', true); return false; }
@@ -459,6 +465,7 @@
     $('scannedProductPlus').disabled = scannedQuantity >= available;
   }
   function openScannedProduct(product) {
+    if (productExpired(product)) return message('Produit expiré.', true);
     const inCart = cart.get(product.id)?.quantity || 0;
     if (product.stock && inCart >= product.quantity) return message('Stock insuffisant.', true);
     scannedProduct = product;
@@ -497,6 +504,7 @@
     photoSelection++;
     photoProcessing = Promise.resolve(true);
     form.reset();
+    $('canExpire').checked = false; $('canExpire').dispatchEvent(new Event('change'));
     $('productId').value = '';
     $('quantity').value = '100'; $('minStock').value = '5';
     $('purchasePrice').required = true;
@@ -542,6 +550,9 @@
       if ($('productId').value === String(product.id)) window.EasyPOSPriceChart.renderPriceChart($('mobilePriceChart'), data.history, 'MAD', language);
     }).catch(() => { $('mobilePriceHistory').hidden = true; });
     $('quantity').value = product.quantity; $('minStock').value = product.minStock;
+    $('canExpire').checked = Boolean(product.canExpire);
+    $('canExpire').dispatchEvent(new Event('change'));
+    $('expirationDate').value = product.expirationDate || '';
     $('formMode').textContent = t('MODIFIER LE PRODUIT'); $('formTitle').textContent = t('Produit identifié');
     $('saveProduct').textContent = t('Enregistrer les modifications');
     if (product.barcode) showBarcode(product.barcode, true);
@@ -958,6 +969,13 @@
       else await loadProducts();
     } catch (error) { if (error.status === 409 && error.product) openProduct(error.product); message(error.message, true); }
     finally { button.disabled = false; }
+  });
+  $('canExpire').addEventListener('change', () => {
+    const enabled = $('canExpire').checked;
+    $('expirationDateField').hidden = !enabled;
+    $('expirationDate').disabled = !enabled;
+    $('expirationDate').required = enabled;
+    if (!enabled) $('expirationDate').value = '';
   });
   loadTranslations().catch(() => {}).finally(async () => {
     localize();

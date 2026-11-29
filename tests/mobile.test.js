@@ -72,10 +72,13 @@ test('paired phone can scan, create and update products without exposing invento
 
   const form = new FormData();
   for (const [key, value] of Object.entries({ barcode: '6110001234567', name: 'Perceuse Bosch', purchasePrice: '560,00', price: '845,00', category: '7', quantity: '100', minStock: '5' })) form.set(key, value);
+  form.set('expirationManaged', '1');
   assert.equal((await get('/api/product', { method: 'POST', headers: { Cookie: cookie }, body: form })).status, 403);
   const createdResponse = await get('/api/product', { method: 'POST', headers: { Cookie: cookie, 'x-mobile-csrf': session.csrf }, body: form });
   assert.equal(createdResponse.status, 201);
   const created = (await createdResponse.json()).product;
+  assert.equal(created.canExpire, false);
+  assert.equal(created.expirationDate, '');
   assert.equal(created.price, '845.00');
   assert.equal(created.purchasePrice, '560.00');
   const productQr = await (await get(`/api/product/${created.id}/qr`, { headers: { Cookie: cookie } })).json();
@@ -86,6 +89,18 @@ test('paired phone can scan, create and update products without exposing invento
   const lookedUp = await (await get('/api/product?barcode=6110001234567', { headers: { Cookie: cookie } })).json();
   assert.equal(lookedUp.product.id, created.id);
   form.set('id', String(created.id));
+  form.set('canExpire', 'on');
+  form.set('expirationDate', '2020-01-01');
+  const dated = await get('/api/product', { method: 'POST', headers: { Cookie: cookie, 'x-mobile-csrf': session.csrf }, body: form });
+  assert.equal(dated.status, 200);
+  assert.equal((await dated.json()).product.expirationDate, '2020-01-01');
+  form.delete('canExpire');
+  form.delete('expirationDate');
+  form.delete('expirationManaged');
+  const legacyEdit = await get('/api/product', { method: 'POST', headers: { Cookie: cookie, 'x-mobile-csrf': session.csrf }, body: form });
+  assert.equal(legacyEdit.status, 200);
+  assert.equal((await legacyEdit.json()).product.expirationDate, '2020-01-01');
+  form.set('expirationManaged', '1');
   form.set('quantity', '95');
   form.set('price', '899,00');
   form.set('photo', new Blob([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')], { type: 'image/png' }), 'product.png');
@@ -93,6 +108,7 @@ test('paired phone can scan, create and update products without exposing invento
   assert.equal(updated.status, 200);
   const updatedProduct = (await updated.json()).product;
   assert.equal(updatedProduct.quantity, 95);
+  assert.equal(updatedProduct.canExpire, false);
   assert.ok(updatedProduct.image);
   assert.match(updatedProduct.image, /\?v=/);
   await new Promise((resolve, reject) => receiptsDB.insert({ postedAt: '2026-01-02T00:00:00.000Z', reference: 'F-1', lines: [{ productId: created.id, quantity: 3, unitCost: 620 }] }, error => error ? reject(error) : resolve()));
@@ -158,6 +174,9 @@ test('mobile checkout uses database prices and reduces stock only after valid pa
   const sale = await post(body);
   assert.equal(sale.status, 201);
   assert.equal((await sale.json()).total, 84);
+  assert.equal((await db(inventoryDB, 'findOne', { _id: 12 })).quantity, 3);
+  await db(inventoryDB, 'update', { _id: 12 }, { $set: { canExpire: true, expirationDate: '01-Jan-2020' } }, {});
+  assert.equal((await post(body)).status, 409);
   assert.equal((await db(inventoryDB, 'findOne', { _id: 12 })).quantity, 3);
   const transactions = await db(transactionsDB, 'find', {});
   assert.equal(transactions.length, 1);

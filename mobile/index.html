@@ -88,6 +88,7 @@
         <div id="productSummary" class="product-summary" hidden><img id="summaryPhoto" alt=""><div><strong id="summaryName"></strong><small id="summaryCategory"></small><b id="summaryPrice"></b></div></div>
         <form id="productForm" enctype="multipart/form-data">
           <input type="hidden" id="productId" name="id">
+          <input type="hidden" name="expirationManaged" value="1">
           <label id="barcodeLabel" for="barcode">Code-barres *</label><input id="barcode" name="barcode" type="text" required autocomplete="off" placeholder="Scanner ou saisir le code"><button id="generateProductQr" class="secondary-action" type="button">Générer un code QR pour ce produit</button><div id="generatedQr" class="generated-qr" hidden><img id="generatedQrImage" alt="Code QR du produit"><span id="generatedQrCode" translate="no"></span></div>
           <label for="name">Nom du produit *</label><input id="name" name="name" type="text" required maxlength="180" placeholder="Ex. Perceuse Bosch GSR 120LI">
           <label for="category">Catégorie *</label><select id="category" name="category" required><option value="">Choisir une catégorie</option></select>
@@ -95,7 +96,7 @@
           <div class="field-pair"><div><label for="purchasePrice">Prix d'achat (MAD) *</label><input id="purchasePrice" name="purchasePrice" inputmode="decimal" required placeholder="0,00"></div><div><label for="price">Prix de vente (MAD) *</label><input id="price" name="price" inputmode="decimal" required placeholder="0,00"></div></div>
           <label for="quantity">Stock initial</label><input id="quantity" name="quantity" type="number" min="0" max="1000000" value="100">
           <div id="mobilePriceHistory" class="price-history" hidden><strong>Évolution des prix</strong><div id="mobilePriceChart" class="price-chart"></div></div>
-          <details class="advanced-fields"><summary>Options de stock</summary><label for="minStock">Alerte stock minimum</label><input id="minStock" name="minStock" type="number" min="0" max="1000000" value="5"></details>
+          <details class="advanced-fields"><summary>Options de stock</summary><label for="minStock">Alerte stock minimum</label><input id="minStock" name="minStock" type="number" min="0" max="1000000" value="5"><label for="canExpire"><input id="canExpire" name="canExpire" type="checkbox"> Ce produit a une date d'expiration</label><div id="expirationDateField" hidden><label for="expirationDate">Date d'expiration *</label><input id="expirationDate" name="expirationDate" type="date" disabled></div></details>
           <label for="photo">Photo du produit</label><label class="photo-picker" for="photo"><img id="photoPreview" alt="Aperçu du produit" hidden><span id="photoPrompt"><img src="/icons/camera.svg" alt="">Prendre ou choisir une photo</span></label>
           <input id="photo" name="photo" type="file" accept="image/*" capture="environment" hidden>
           <div class="sticky-footer"><button id="saveProduct" class="primary" type="submit">Enregistrer le produit</button></div>

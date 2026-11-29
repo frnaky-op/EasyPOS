@@ -103,6 +103,7 @@ module.exports = function registerCatalogImport(app, inventoryDB, generateUnique
                     const product = {
                         _id: await createId(),
                         barcode: source.barcode ? String(source.barcode) : null,
+                        canExpire: false,
                         expirationDate: '',
                         price: money(source.selling_price_mad),
                         category: String(categoryId),

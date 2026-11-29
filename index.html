@@ -401,7 +401,8 @@
                             <div class="product-editor-field"><label for="product_price">Prix de vente *</label><div class="product-price-input"><input type="text" required name="price" id="product_price" class="form-control number-input" placeholder="0,00"><span>MAD</span></div></div>
                             <div class="product-editor-field"><label for="quantity">Stock initial</label><input type="number" name="quantity" id="quantity" class="form-control" value="100" min="0"></div>
                             <div class="product-editor-field"><label for="minStock">Stock minimum</label><input type="number" name="minStock" id="minStock" class="form-control" value="5" min="1"></div>
-                            <div class="product-editor-field full"><label for="expirationDate">Date d'expiration</label><input type="text" name="expirationDate" id="expirationDate" class="form-control" placeholder="JJ / MM / AAAA" readonly></div>
+                            <div class="product-editor-field full"><label for="canExpire"><input type="checkbox" name="canExpire" id="canExpire"> Ce produit a une date d'expiration</label></div>
+                            <div class="product-editor-field full" id="expirationDateField" hidden><label for="expirationDate">Date d'expiration *</label><input type="text" name="expirationDate" id="expirationDate" class="form-control" placeholder="JJ / MM / AAAA" readonly disabled></div>
                         </div>
                         <label class="product-stock-toggle"><input type="checkbox" name="stock" id="stock"><span>Désactiver le contrôle du stock</span></label>
                         <div id="productStockNote" class="product-stock-note"><i class="fa fa-check" aria-hidden="true"></i><div><strong>Stock initial : <span id="productStockPreview">100</span></strong><p>Une alerte s'affichera sous le stock minimum.</p></div></div>
@@ -506,7 +507,7 @@
                         <section class="product-fiche-barcode"><h2><i class="fa fa-barcode"></i> Code pour la caisse</h2><p>Scanner le code ci-dessous ou l'imprimer sur une feuille de référence.</p><svg id="productDetailsBarcode" aria-label="Code-barres du produit"></svg><div id="productDetailsCode"></div><img id="productDetailsQr" class="product-fiche-qr" alt="Code QR du produit"><a id="productDetailsQrDownload" download="easypos-produit-qr.png">Télécharger le QR</a></section>
                     </div>
                 </div>
-                <section class="product-details-stock"><h2><i class="fa fa-list"></i> Suivi du stock</h2><div><strong id="productDetailsStockSummary"></strong><span>Seuil minimum : <b id="productDetailsStockMinimum"></b></span><span>Date d'expiration : <b id="productDetailsExpiry"></b></span></div></section>
+                <section class="product-details-stock"><h2><i class="fa fa-list"></i> Suivi du stock</h2><div><strong id="productDetailsStockSummary"></strong><span>Seuil minimum : <b id="productDetailsStockMinimum"></b></span><span id="productDetailsExpiryField" hidden>Date d'expiration : <b id="productDetailsExpiry"></b></span></div></section>
                 <section class="product-details-stock"><h2><i class="fa fa-line-chart"></i> Évolution des prix</h2><p>Achat initial, réceptions fournisseur et prix de vente.</p><div id="productDetailsPriceChart"></div></section>
             </div>
         </div>
