@@ -11,6 +11,7 @@
   <script defer src="/scanner.js"></script>
   <script defer src="/pairing.js"></script>
   <script defer src="/price-chart.js"></script>
+  <script defer src="/image-compress.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -99,6 +100,7 @@
           <details class="advanced-fields"><summary>Options de stock</summary><label for="minStock">Alerte stock minimum</label><input id="minStock" name="minStock" type="number" min="0" max="1000000" value="5"><label for="canExpire"><input id="canExpire" name="canExpire" type="checkbox"> Ce produit a une date d'expiration</label><div id="expirationDateField" hidden><label for="expirationDate">Date d'expiration *</label><input id="expirationDate" name="expirationDate" type="date" disabled></div></details>
           <label for="photo">Photo du produit</label><label class="photo-picker" for="photo"><img id="photoPreview" alt="Aperçu du produit" hidden><span id="photoPrompt"><img src="/icons/camera.svg" alt="">Prendre ou choisir une photo</span></label>
           <input id="photo" name="photo" type="file" accept="image/*" capture="environment" hidden>
+          <p id="photoResult" class="muted" role="status"></p>
           <div class="sticky-footer"><button id="saveProduct" class="primary" type="submit">Enregistrer le produit</button></div>
         </form>
       </section>

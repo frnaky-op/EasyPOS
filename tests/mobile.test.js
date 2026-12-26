@@ -30,6 +30,7 @@ test('paired phone can scan, create and update products without exposing invento
   assert.equal((await get('/')).status, 200);
   assert.equal((await get('/scanner.js')).status, 200);
   assert.equal((await get('/pairing.js')).status, 200);
+  assert.equal((await get('/image-compress.js')).status, 200);
   assert.equal((await get('/api/mobile-update')).status, 401);
   assert.equal((await get('/connect')).status, 200);
   assert.equal((await get('/connect.js')).status, 200);

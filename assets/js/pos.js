@@ -10,6 +10,7 @@ const { applyTheme } = require("./theme");
 const QRCode = require("qrcode");
 const { renderPriceChart } = require("../../mobile/price-chart");
 const { buildPairUrl } = require("../../mobile/pairing");
+const { compressImage, describe } = require("../../mobile/image-compress");
 const macaddress = require("macaddress");
 const notiflix = require("notiflix");
 const validator = require("validator");
@@ -1041,9 +1042,34 @@ if (auth == undefined) {
         roles.append($("<span>", { text: tf("{count} autres comptes", { count: users.length - admins }) }));
       }).fail(() => $("#settingsUserCount").text("Comptes indisponibles"));
     }
-    $("#settingsPageForm").on("submit", function (event) {
+    let logoCompressionPending = Promise.resolve(true);
+    let logoSelection = 0;
+    $("#settingsPageLogo").on("change", function () {
+      const input = this;
+      const original = input.files && input.files[0];
+      const selection = ++logoSelection;
+      const status = $("#settingsPageLogoName");
+      if (!original) { logoCompressionPending = Promise.resolve(true); return; }
+      status.text(t("Compression de l’image…"));
+      logoCompressionPending = compressImage(original, "logo").then(result => {
+        if (selection !== logoSelection) return false;
+        const transfer = new DataTransfer();
+        transfer.items.add(result.file);
+        input.files = transfer.files;
+        status.text(describe(result, t));
+        return true;
+      }).catch(error => {
+        if (selection !== logoSelection) return false;
+        input.value = "";
+        status.text(t(error.message));
+        logoCompressionPending = Promise.resolve(true);
+        return false;
+      });
+    });
+    $("#settingsPageForm").on("submit", async function (event) {
       event.preventDefault();
       if (!settings) return;
+      if (!await logoCompressionPending) return;
       const data = new FormData(this);
       data.append("id", "1");
       data.append("img", settings.img || "");
@@ -2303,6 +2329,7 @@ if (auth == undefined) {
 
     let productPreviewUrl = null;
     let photoCompressionPending = Promise.resolve(true);
+    let photoSelection = 0;
 
     function resetProductEditor() {
       $("#saveProduct").get(0).reset();
@@ -2317,6 +2344,8 @@ if (auth == undefined) {
       if (productPreviewUrl) URL.revokeObjectURL(productPreviewUrl);
       productPreviewUrl = null;
       photoCompressionPending = Promise.resolve(true);
+      photoSelection++;
+      $("#productPhotoResult").text("");
       $("#newProductTitle").text("Ajouter un produit");
       $("#productEditorBack span").text("Catalogue / Nouveau produit");
       $("#productDraftBadge").text("Brouillon");
@@ -2355,27 +2384,21 @@ if (auth == undefined) {
     $("#imagename").on("change", function () {
       const input = this;
       const original = input.files && input.files[0];
-      photoCompressionPending = original ? new Promise((resolve, reject) => {
-        const url = URL.createObjectURL(original);
-        const image = new Image();
-        image.onload = () => {
-          URL.revokeObjectURL(url);
-          const scale = Math.min(1, 1400 / Math.max(image.width, image.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(image.width * scale));
-          canvas.height = Math.max(1, Math.round(image.height * scale));
-          canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-          canvas.toBlob(blob => {
-            if (!blob || blob.size > 2 * 1024 * 1024) return reject(new Error('Image trop volumineuse après compression.'));
-            const transfer = new DataTransfer();
-            transfer.items.add(new File([blob], 'product.jpg', { type: 'image/jpeg' }));
-            input.files = transfer.files;
-            resolve();
-          }, 'image/jpeg', .78);
-        };
-        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Image illisible.')); };
-        image.src = url;
-      }).then(() => true).catch(error => { input.value = ''; notiflix.Notify.failure(error.message); return false; }) : Promise.resolve(true);
+      const selection = ++photoSelection;
+      photoCompressionPending = original ? compressImage(original).then(result => {
+        if (selection !== photoSelection) return false;
+        const transfer = new DataTransfer();
+        transfer.items.add(result.file);
+        input.files = transfer.files;
+        $("#productPhotoResult").text(describe(result, t));
+        return true;
+      }).catch(error => {
+        if (selection !== photoSelection) return false;
+        $(input).val("").trigger("change");
+        notiflix.Notify.failure(t(error.message));
+        return false;
+      }) : Promise.resolve(true);
+      $("#productPhotoResult").text(original ? t("Compression de l’image…") : "");
       if (productPreviewUrl) URL.revokeObjectURL(productPreviewUrl);
       productPreviewUrl = original ? URL.createObjectURL(original) : null;
       $("#productImagePreview").attr("src", productPreviewUrl || "").prop("hidden", !productPreviewUrl);
@@ -3108,7 +3131,7 @@ if (auth == undefined) {
 
   $("#rmv_img").on("click", function () {
     $("#remove_img").val($("#img").val() ? "1" : "");
-    $("#imagename").val("");
+    $("#imagename").val("").trigger("change");
     $("#current_img").empty();
     $("#productImagePreview").prop("hidden", true).removeAttr("src");
     $(this).prop("hidden", true);

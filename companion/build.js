@@ -22,6 +22,7 @@ copy('mobile/app.css', 'app.css');
 copy('mobile/improvements.css', 'improvements.css');
 copy('mobile/app.js', 'app.js');
 copy('mobile/pairing.js', 'pairing.js');
+copy('mobile/image-compress.js', 'image-compress.js');
 copy('mobile/price-chart.js', 'price-chart.js');
 copy('assets/i18n/catalog.tsv', 'catalog.tsv');
 copy('assets/images/easypos-logo-concept.png', 'logo.png');

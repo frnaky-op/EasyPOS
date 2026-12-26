@@ -517,7 +517,7 @@
     $('barcodeBanner').hidden = true; $('productSummary').hidden = true;
     $('barcodeLabel').hidden = false; $('barcode').hidden = false;
     if (photoUrl) URL.revokeObjectURL(photoUrl);
-    photoUrl = ''; photoFile = null;
+    photoUrl = ''; photoFile = null; $('photoResult').textContent = '';
     $('photoPreview').removeAttribute('src'); $('photoPreview').hidden = true; $('photoPrompt').hidden = false;
   }
   function showBarcode(code, found) {
@@ -742,22 +742,6 @@
         : 'Caméra indisponible. Prenez une photo du code-barres ou saisissez-le.');
     }
   }
-  function compressPhoto(file) {
-    return new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(file);
-      const image = new Image();
-      image.onload = () => {
-        URL.revokeObjectURL(url);
-        const scale = Math.min(1, 1400 / Math.max(image.width, image.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(image.width * scale)); canvas.height = Math.max(1, Math.round(image.height * scale));
-        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(blob => blob ? resolve(new File([blob], 'product.jpg', { type: 'image/jpeg' })) : reject(new Error('Photo illisible.')), 'image/jpeg', .78);
-      };
-      image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Photo illisible.')); };
-      image.src = url;
-    });
-  }
   function renderCart() {
     const container = $('cartItems');
     container.replaceChildren();
@@ -943,15 +927,16 @@
     const file = event.currentTarget.files[0]; if (!file) return;
     const selection = ++photoSelection;
     photoFile = null;
-    photoProcessing = compressPhoto(file).then(compressed => {
-      if (compressed.size > 2 * 1024 * 1024) throw new Error('Photo trop volumineuse. Choisissez une autre image.');
+    $('photoResult').textContent = t('Compression de l’image…');
+    photoProcessing = EasyPOSImages.compressImage(file).then(result => {
       if (selection !== photoSelection) return false;
-      photoFile = compressed;
+      photoFile = result.file;
+      $('photoResult').textContent = EasyPOSImages.describe(result, t);
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       photoUrl = URL.createObjectURL(photoFile);
       $('photoPreview').src = photoUrl; $('photoPreview').hidden = false; $('photoPrompt').hidden = true;
       return true;
-    }).catch(error => { if (selection === photoSelection) message(error.message, true); return false; });
+    }).catch(error => { if (selection === photoSelection) { $('photoResult').textContent = ''; message(error.message, true); } return false; });
     event.currentTarget.value = '';
   });
   form.addEventListener('submit', async event => {

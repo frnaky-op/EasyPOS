@@ -101,6 +101,7 @@ function createMobileApp({ inventoryDB, categoryDB, customerDB, transactionsDB, 
   app.get('/improvements.css', (_req, res) => res.sendFile(path.join(__dirname, 'improvements.css')));
   app.get('/app.js', (_req, res) => res.sendFile(path.join(__dirname, 'app.js')));
   app.get('/pairing.js', (_req, res) => res.sendFile(path.join(__dirname, 'pairing.js')));
+  app.get('/image-compress.js', (_req, res) => res.sendFile(path.join(__dirname, 'image-compress.js')));
   app.get('/price-chart.js', (_req, res) => res.sendFile(path.join(__dirname, 'price-chart.js')));
   app.get('/scanner.js', (_req, res) => res.sendFile(require.resolve('@zxing/browser/umd/zxing-browser.min.js')));
   app.get('/catalog.tsv', (_req, res) => res.type('text/tab-separated-values').sendFile(path.join(__dirname, '..', 'assets', 'i18n', 'catalog.tsv')));
